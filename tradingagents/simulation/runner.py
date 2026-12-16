@@ -58,6 +58,18 @@ def _summary(result: SimResult, starting_cash: float, n_trials: int) -> dict:
     }
 
 
+def _holdings(result: SimResult, prices: dict[str, pd.DataFrame], ratings: list[Rating]) -> list[dict]:
+    latest = {r.ticker: r for r in sorted(ratings, key=lambda r: r.date)}
+    rows = []
+    for ticker, rating in sorted(latest.items()):
+        shares = result.positions.get(ticker, 0)
+        frame = prices.get(ticker)
+        close = float(frame["Close"].dropna().iloc[-1]) if frame is not None and len(frame) else None
+        rows.append({"ticker": ticker, "rating": rating.rating, "rating_date": rating.date, "shares": shares,
+                     "price": close, "value": round(shares * close, 2) if close else 0.0})
+    return rows
+
+
 def run_simulation(config: dict | None = None, start: str | None = None, end: str | None = None,
                    n_trials: int = 1, prices: dict[str, pd.DataFrame] | None = None,
                    source: str = "forward", include_contaminated: bool = False) -> dict:
@@ -96,6 +108,7 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
         "benchmark": _summary(benchmark, cash, 1) if benchmark else None,
         "excess": evaluate(strategy.returns - benchmark.returns, n_trials) if benchmark else None,
         "positions": strategy.positions,
+        "holdings": _holdings(strategy, prices, ratings),
         "cash": strategy.cash,
         "trades": strategy.trades,
         "pending": [r.__dict__ for r in strategy.pending],

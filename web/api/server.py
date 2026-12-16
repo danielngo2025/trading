@@ -1,6 +1,8 @@
 """HTTP API for the TradingAgents web UI. Run: uv run python -m web.api.server"""
 
 import os
+import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,7 +13,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from web.api import market, models, runner, store, watch
+from tradingagents.simulation.runner import run_simulation
+from web.api import market, models, runner, schedule, store, watch
 from web.api.quality import data_warnings
 from web.api.universe import get_universe
 
@@ -24,6 +27,7 @@ UI_DIST = Path(__file__).resolve().parent.parent / "ui" / "dist"
 async def lifespan(_: FastAPI):
     runner.start_worker()
     watch.start_watcher()
+    schedule.start_scheduler()
     yield
 
 
@@ -53,6 +57,14 @@ class WatchSettings(BaseModel):
     move_pct: float | None = Field(None, gt=0, le=50)
     max_reruns_per_day: int | None = Field(None, ge=0, le=20)
     quick: bool | None = None
+
+
+class ScheduleSettings(BaseModel):
+    enabled: bool | None = None
+    weekday: int | None = Field(None, ge=0, le=6)
+    hour: int | None = Field(None, ge=0, le=23)
+    quick: bool | None = None
+    tickers: list[str] | None = None
 
 
 class WatchLevels(BaseModel):
@@ -166,6 +178,49 @@ def watch_rerun(event_id: str):
 def watch_check():
     watch.check_now()
     return {"ok": True}
+
+
+SIM_TTL = 15 * 60
+_sim_cache: dict[tuple, tuple[float, dict]] = {}
+_sim_lock = threading.Lock()
+
+
+@app.get("/api/simulation")
+def simulation(source: str = "forward", include_contaminated: bool = False, refresh: bool = False):
+    if source not in ("forward", "backtest"):
+        raise HTTPException(400, "source must be forward or backtest")
+    key = (source, include_contaminated)
+    hit = _sim_cache.get(key)
+    if hit and not refresh and time.time() - hit[0] < SIM_TTL:
+        return hit[1]
+    with _sim_lock:  # price fetches are slow; one rebuild at a time
+        try:
+            report = run_simulation(source=source, include_contaminated=include_contaminated)
+        except Exception as exc:
+            raise HTTPException(502, f"Simulation failed: {exc}")
+        _sim_cache[key] = (time.time(), report)
+    return report
+
+
+@app.get("/api/schedule")
+def schedule_state():
+    return schedule.get_state()
+
+
+@app.put("/api/schedule/settings")
+def schedule_settings(body: ScheduleSettings):
+    return schedule.update_settings(body.model_dump(exclude_none=True))
+
+
+@app.post("/api/schedule/run")
+def schedule_run():
+    active = [r for r in store.list_runs() if r["status"] in ("queued", "running")]
+    if active:
+        raise HTTPException(409, f"Run {active[0]['id']} is still in progress")
+    run = schedule.run_now()
+    if not run:
+        raise HTTPException(400, "No tickers to rate yet")
+    return run
 
 
 # Serve the built UI when present so one process is enough outside of dev.
