@@ -32,3 +32,16 @@ uv run tradingagents simulate --source backtest  # past-date ratings
 The server re-rates every tracked ticker weekly (default Friday 18:00 Toronto, after the close) so the paper portfolio keeps trading; change or disable it via `PUT /api/schedule/settings` or the Simulation page. A slot missed while the server was off runs later that week.
 
 Backtest mode hides the live fundamentals snapshot and prices each run at that day's close. yfinance news only reaches back a few weeks, and without `--knowledge-cutoff` every past date counts as contaminated (the model may know what happened).
+
+## Trading through Interactive Brokers
+
+```bash
+uv sync --extra broker          # installs ib_async
+# start TWS or IB Gateway with the API enabled (paper: port 7497)
+uv run tradingagents trade               # dry run: orders that would move the paper account to the latest ratings
+uv run tradingagents trade --submit      # send them, approving each one (--yes skips that on paper only)
+```
+
+Same sizing as the simulation, as DAY limit orders, capped by `live.max_position_pct` and `live.max_order_value`. A pass halts when the account is down `live.daily_loss_limit_pct` today or `results/live/KILL` exists. Every order is journaled to `results/live/orders.jsonl`.
+
+Live trading needs `live.enabled = True` in the config, `--live`, typing `LIVE`, and a per-order approval; while the forward simulation's verdict is not "edge looks real" it also needs `--ignore-gate`. The connection refuses an account whose type (paper `D…` vs live) doesn't match.

@@ -53,4 +53,16 @@ DEFAULT_CONFIG = {
         "cost_bps": 10.0,  # per side, on traded value
         "universe_size": None,  # None = number of tickers that have ratings
     },
+    # Interactive Brokers execution (`tradingagents trade`); paper account unless live is enabled here
+    "live": {
+        "enabled": False,  # must be True, plus --live, before a live account is touched
+        "host": "127.0.0.1",
+        "paper_port": 7497,  # TWS defaults; IB Gateway uses 4002 / 4001
+        "live_port": 7496,
+        "client_id": 17,
+        "max_position_pct": 0.10,  # no ticker above this share of net liquidation
+        "max_order_value": 10_000.0,
+        "daily_loss_limit_pct": 0.02,  # halt when the account is down this much today
+        "limit_slippage_bps": 20.0,  # limit price = last price +/- this
+    },
 }

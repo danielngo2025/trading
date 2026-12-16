@@ -35,6 +35,9 @@ dependencies = [
     "uvicorn>=0.54.0",
 ]
 
+[project.optional-dependencies]
+broker = ["ib_async>=1.0"]
+
 [project.scripts]
 tradingagents = "cli.main:app"
 
