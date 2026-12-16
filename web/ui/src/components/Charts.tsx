@@ -13,7 +13,7 @@ const PAD = { left: 8, right: 52, top: 8, bottom: 18 };
 const UP = "text-green-600 dark:text-green-500";
 
 // Callback ref: the chart box mounts only after data loads, so a ref read in an effect would miss it.
-function useWidth() {
+export function useWidth() {
   const [width, setWidth] = useState(0);
   const observer = useRef<ResizeObserver | null>(null);
   const ref = useCallback((node: HTMLDivElement | null) => {
@@ -25,8 +25,8 @@ function useWidth() {
   return [ref, width] as const;
 }
 
-interface Series {
-  key: keyof ChartPoint;
+export interface Series<P = ChartPoint> {
+  key: keyof P;
   label: string;
   className: string;
   dashed?: boolean;
@@ -38,15 +38,15 @@ function niceTicks(min: number, max: number, count = 4): number[] {
 }
 
 /** One panel, one y-scale; panels share the x-axis and hover index. */
-function Panel({ points, width, height, series, domain, ticks, guides = [], bars, hover, onHover, format, showDates }: {
-  points: ChartPoint[];
+export function Panel<P extends { date: string }>({ points, width, height, series, domain, ticks, guides = [], bars, hover, onHover, format, showDates }: {
+  points: P[];
   width: number;
   height: number;
-  series: Series[];
+  series: Series<P>[];
   domain: [number, number];
   ticks?: number[];
   guides?: number[];
-  bars?: keyof ChartPoint;
+  bars?: keyof P;
   hover: number | null;
   onHover: (i: number | null) => void;
   format: (v: number) => string;
@@ -57,7 +57,7 @@ function Panel({ points, width, height, series, domain, ticks, guides = [], bars
   const [lo, hi] = domain;
   const x = (i: number) => PAD.left + (points.length < 2 ? plotW / 2 : (i / (points.length - 1)) * plotW);
   const y = (v: number) => PAD.top + (1 - (v - lo) / (hi - lo || 1)) * plotH;
-  const path = (key: keyof ChartPoint) =>
+  const path = (key: keyof P) =>
     points
       .map((p, i) => (p[key] == null ? null : `${x(i)},${y(p[key] as number)}`))
       .reduce<string[]>((segs, pt, i, all) => {
@@ -97,7 +97,7 @@ function Panel({ points, width, height, series, domain, ticks, guides = [], bars
         );
       })}
       {series.map((s) => (
-        <path key={s.key} d={path(s.key)} fill="none" strokeWidth={s.dashed ? 1.5 : 2}
+        <path key={String(s.key)} d={path(s.key)} fill="none" strokeWidth={s.dashed ? 1.5 : 2}
           strokeDasharray={s.dashed ? "4 3" : undefined} strokeLinejoin="round" className={s.className} />
       ))}
       {showDates && dateTicks.map((i, n) => (
@@ -112,7 +112,7 @@ function Panel({ points, width, height, series, domain, ticks, guides = [], bars
           {series.map((s) => {
             const v = points[hover][s.key] as number | null;
             return v == null ? null : (
-              <circle key={s.key} cx={x(hover)} cy={y(v)} r={3.5} className={`${s.className} fill-background`} strokeWidth={2} />
+              <circle key={String(s.key)} cx={x(hover)} cy={y(v)} r={3.5} className={`${s.className} fill-background`} strokeWidth={2} />
             );
           })}
         </>
@@ -123,7 +123,7 @@ function Panel({ points, width, height, series, domain, ticks, guides = [], bars
   );
 }
 
-function domainOf(points: ChartPoint[], keys: (keyof ChartPoint)[], padRatio = 0.06): [number, number] {
+export function domainOf<P>(points: P[], keys: (keyof P)[], padRatio = 0.06): [number, number] {
   const values = points.flatMap((p) => keys.map((k) => p[k] as number | null)).filter((v): v is number => v != null);
   if (!values.length) return [0, 1];
   const lo = Math.min(...values), hi = Math.max(...values);
@@ -141,11 +141,11 @@ const MACD_SERIES: Series[] = [
   { key: "signal", label: "Signal", className: "stroke-chart-1", dashed: true },
 ];
 
-function Legend({ series, extra }: { series: Series[]; extra?: React.ReactNode }) {
+export function Legend<P>({ series, extra }: { series: Series<P>[]; extra?: React.ReactNode }) {
   return (
     <div className="flex items-center gap-3 text-[10px] font-mono text-muted-foreground">
       {series.map((s) => (
-        <span key={s.key} className="inline-flex items-center gap-1">
+        <span key={String(s.key)} className="inline-flex items-center gap-1">
           <svg width={14} height={4}><line x1={0} x2={14} y1={2} y2={2} strokeWidth={2}
             strokeDasharray={s.dashed ? "3 2" : undefined} className={s.className} /></svg>
           {s.label}

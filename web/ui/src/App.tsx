@@ -8,8 +8,9 @@ import { RunPanel } from "./components/RunPanel";
 import { History } from "./components/History";
 import { AlertBanner, Alerts, useWatch } from "./components/Alerts";
 import { Detail } from "./components/Detail";
+import { Simulation } from "./components/Simulation";
 
-type Tab = "screen" | "run" | "history" | "alerts";
+type Tab = "screen" | "run" | "history" | "alerts" | "simulation";
 
 function useTheme() {
   const [dark, setDark] = useState(() => {
@@ -94,6 +95,7 @@ export function App() {
                 { value: "screen", label: "Screen" },
                 { value: "run", label: running ? <>Run <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse" /></> : "Run" },
                 { value: "history", label: "History" },
+                { value: "simulation", label: "Simulation" },
                 {
                   value: "alerts",
                   label: unseen > 0 && tab !== "alerts"
@@ -108,6 +110,7 @@ export function App() {
             {tab === "run" && <RunPanel activeRun={running ?? latest} onSelect={setTicker} />}
             {tab === "history" && <History runs={runs.data?.runs ?? []} onSelect={setTicker} />}
             {tab === "alerts" && <Alerts onSelect={setTicker} />}
+            {tab === "simulation" && <Simulation />}
           </div>
         )}
       </main>
