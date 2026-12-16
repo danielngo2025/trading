@@ -1,0 +1,118 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tradingagents.default_config import DEFAULT_CONFIG
+from tradingagents.simulation.ledger import Rating
+from tradingagents.trading.broker import ib_symbol, yahoo_ticker
+from tradingagents.trading.execute import check_live_allowed, kill_switch_path, trade_pass
+from tradingagents.trading.orders import halt_reason, plan_orders
+
+WEIGHTS = DEFAULT_CONFIG["simulation"]["rating_weights"]
+LIMITS = {"max_position_pct": 1.0, "max_order_value": 1e9, "daily_loss_limit_pct": 0.02, "limit_slippage_bps": 0.0}
+
+
+class FakeBroker:
+    account = "DU123"
+
+    def __init__(self, value=10_000.0, start=10_000.0, positions=None, prices=None):
+        self.value, self.start = value, start
+        self.held = positions or {}
+        self.quotes = prices or {}
+        self.placed = []
+
+    def net_liquidation(self):
+        return self.value
+
+    def start_of_day_value(self):
+        return self.start
+
+    def positions(self):
+        return dict(self.held)
+
+    def prices(self, tickers):
+        return {t: self.quotes[t] for t in tickers if t in self.quotes}
+
+    def place(self, order):
+        self.placed.append(order)
+        return "1:Submitted"
+
+
+def ratings(**by_ticker):
+    return {t: Rating(t, "2026-12-11", r) for t, r in by_ticker.items()}
+
+
+class PlanTests(unittest.TestCase):
+    def test_sizes_like_the_simulation_and_sells_first(self):
+        orders, _ = plan_orders(ratings(**{"A.TO": "BUY", "B.TO": "SELL"}), {"B.TO": 10},
+                                {"A.TO": 10.0, "B.TO": 20.0}, 1000, WEIGHTS, LIMITS)
+        self.assertEqual([(o.side, o.ticker, o.quantity) for o in orders], [("SELL", "B.TO", 10), ("BUY", "A.TO", 50)])
+
+    def test_caps_position_and_order_value(self):
+        limits = LIMITS | {"max_position_pct": 0.1, "max_order_value": 50.0}
+        orders, notes = plan_orders(ratings(**{"A.TO": "BUY"}), {}, {"A.TO": 10.0}, 1000, WEIGHTS, limits)
+        self.assertEqual(orders[0].quantity, 5)
+        self.assertTrue(notes)
+
+    def test_limit_price_gives_room_on_each_side(self):
+        limits = LIMITS | {"limit_slippage_bps": 100}
+        orders, _ = plan_orders(ratings(**{"A.TO": "BUY", "B.TO": "SELL"}), {"B.TO": 1},
+                                {"A.TO": 10.0, "B.TO": 10.0}, 1000, WEIGHTS, limits)
+        self.assertEqual({o.side: o.limit_price for o in orders}, {"SELL": 9.9, "BUY": 10.1})
+
+    def test_halts_on_kill_switch_or_daily_loss(self):
+        self.assertIsNone(halt_reason(10_000, 9_900, LIMITS, False))
+        self.assertIn("down", halt_reason(10_000, 9_800, LIMITS, False))
+        self.assertIn("kill", halt_reason(10_000, 10_000, LIMITS, True))
+
+    def test_tsx_symbol_mapping_round_trips(self):
+        self.assertEqual(ib_symbol("BIP.UN.TO"), ("BIP.UN", "TSE", "CAD"))
+        self.assertEqual(yahoo_ticker("RY", "TSE"), "RY.TO")
+
+
+class ExecuteTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        folder = Path(self.tmp.name) / "web" / "analyses" / "A.TO"
+        folder.mkdir(parents=True)
+        (folder / "2026-12-11.json").write_text(json.dumps({"ticker": "A.TO", "trade_date": "2026-12-11", "rating": "BUY"}))
+        self.config = DEFAULT_CONFIG | {"results_dir": self.tmp.name}
+
+    def test_dry_run_places_nothing(self):
+        broker = FakeBroker(prices={"A.TO": 10.0})
+        result = trade_pass(broker, self.config, "paper", submit=False, approve=lambda o: True)
+        self.assertEqual(result["orders"][0]["status"], "planned")
+        self.assertEqual(broker.placed, [])
+
+    def test_submit_asks_and_journals_each_order(self):
+        broker = FakeBroker(prices={"A.TO": 10.0})
+        result = trade_pass(broker, self.config, "paper", submit=True, approve=lambda o: False)
+        self.assertEqual(result["orders"][0]["status"], "declined")
+        self.assertEqual(broker.placed, [])
+        trade_pass(broker, self.config, "paper", submit=True, approve=lambda o: True)
+        self.assertEqual(len(broker.placed), 1)
+        journal = (Path(self.tmp.name) / "live" / "orders.jsonl").read_text().splitlines()
+        self.assertEqual([json.loads(line)["status"] for line in journal], ["declined", "1:Submitted"])
+
+    def test_kill_switch_stops_everything(self):
+        kill_switch_path(self.config).parent.mkdir(parents=True)
+        kill_switch_path(self.config).touch()
+        broker = FakeBroker(prices={"A.TO": 10.0})
+        result = trade_pass(broker, self.config, "paper", submit=True, approve=lambda o: True)
+        self.assertIn("kill", result["halted"])
+        self.assertEqual(broker.placed, [])
+
+    def test_live_needs_config_and_gate(self):
+        off = DEFAULT_CONFIG | {"live": DEFAULT_CONFIG["live"] | {"enabled": False}}
+        on = DEFAULT_CONFIG | {"live": DEFAULT_CONFIG["live"] | {"enabled": True}}
+        self.assertIsNone(check_live_allowed(off, False, None, False))
+        self.assertIn("disabled", check_live_allowed(off, True, "edge looks real", False))
+        self.assertIn("ignore-gate", check_live_allowed(on, True, "promising but unproven", False))
+        self.assertIsNone(check_live_allowed(on, True, "promising but unproven", True))
+        self.assertIsNone(check_live_allowed(on, True, "edge looks real", False))
+
+
+if __name__ == "__main__":
+    unittest.main()

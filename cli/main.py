@@ -1367,5 +1367,62 @@ def simulate(
     console.print(f"[dim]Paper money only. Saved to {report['saved_to']}[/dim]")
 
 
+@app.command()
+def trade(
+    live: bool = typer.Option(False, "--live", help="Use the live account (needs live.enabled in the config)"),
+    submit: bool = typer.Option(False, "--submit", help="Send orders; without it this is a dry run"),
+    yes: bool = typer.Option(False, "--yes", help="Paper only: send without asking per order"),
+    ignore_gate: bool = typer.Option(False, help="Live only: trade even if the simulation has not shown an edge"),
+):
+    """Move the Interactive Brokers account to the latest ratings (paper account by default)."""
+    from tradingagents.simulation.runner import run_simulation
+    from tradingagents.trading.broker import IBKRBroker
+    from tradingagents.trading.execute import check_live_allowed, kill_switch_path, trade_pass
+
+    config = DEFAULT_CONFIG
+    limits = config["live"]
+    verdict = None
+    if live:
+        report = run_simulation(config)
+        verdict = (report.get("excess") or (report.get("strategy") or {}).get("stats") or {}).get("verdict")
+    blocked = check_live_allowed(config, live, verdict, ignore_gate)
+    if blocked:
+        console.print(f"[red]Refusing: {blocked}[/red]")
+        raise typer.Exit(1)
+    if live and yes:
+        console.print("[red]--yes is paper-only; live orders are always approved one by one.[/red]")
+        raise typer.Exit(1)
+    if live and submit:
+        console.print(f"[bold red]LIVE account, real money.[/bold red] Simulation verdict: {verdict}.")
+        if typer.prompt("Type LIVE to continue") != "LIVE":
+            raise typer.Exit(1)
+
+    account = "live" if live else "paper"
+    broker = IBKRBroker(limits["host"], limits["live_port" if live else "paper_port"], limits["client_id"],
+                        expect_paper=not live)
+    try:
+        approve = (lambda o: True) if (yes and not live) else (
+            lambda o: typer.confirm(f"{o.side} {o.quantity} {o.ticker} limit {o.limit_price:.2f} "
+                                    f"(~${o.value:,.0f}, rated {o.rating})?", default=False))
+        result = trade_pass(broker, config, f"{account}:{broker.account}", submit, approve)
+    finally:
+        broker.close()
+
+    if result["halted"]:
+        console.print(f"[yellow]Halted: {result['halted']}[/yellow]")
+        raise typer.Exit(1)
+    console.print(f"{account.title()} account {broker.account} · net liquidation ${result['net_liquidation']:,.2f}")
+    table = Table(title="Orders" if submit else "Planned orders (dry run; add --submit)", box=box.SIMPLE_HEAD)
+    for col in ("Side", "Ticker", "Qty", "Limit", "Value", "Rating", "Status"):
+        table.add_column(col)
+    for o in result["orders"]:
+        table.add_row(o["side"], o["ticker"], str(o["quantity"]), f"{o['limit_price']:.2f}",
+                      f"{o['quantity'] * o['limit_price']:,.0f}", o["rating"], o["status"])
+    console.print(table if result["orders"] else "Already at target; nothing to trade.")
+    for note in result["notes"]:
+        console.print(f"[yellow]{note}[/yellow]")
+    console.print(f"[dim]Kill switch: create {kill_switch_path(config)} to stop all trading.[/dim]")
+
+
 if __name__ == "__main__":
     app()
