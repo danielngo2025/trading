@@ -1,5 +1,7 @@
-import type { LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { Info, type LucideIcon } from "lucide-react";
 import type { ItemStatus, Rating } from "../api";
+import { RATING_HELP } from "../glossary";
 
 export const RATING_LABELS: Record<Rating, string> = {
   BUY: "Buy",
@@ -28,13 +30,51 @@ const RATING_DOTS: Record<Rating, string> = {
   UNKNOWN: "bg-muted-foreground/40",
 };
 
+const TIP_W = 256;
+
+/** Hover/focus popover; fixed-positioned so scrolling tables don't clip it. */
+export function Tip({ text, children, focusable = false }: { text: string; children: React.ReactNode; focusable?: boolean }) {
+  const [pos, setPos] = useState<{ x: number; y: number; below: boolean } | null>(null);
+  const show = (e: React.SyntheticEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const below = r.top < 140;
+    const x = Math.min(Math.max(r.left + r.width / 2, TIP_W / 2 + 8), window.innerWidth - TIP_W / 2 - 8);
+    setPos({ x, y: below ? r.bottom + 6 : r.top - 6, below });
+  };
+  const hide = () => setPos(null);
+  return (
+    <span className="inline-flex items-center cursor-help" tabIndex={focusable ? 0 : undefined}
+      onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
+      {children}
+      <span className="sr-only">{text}</span>
+      {pos && (
+        <span role="tooltip" aria-hidden style={{ left: pos.x, top: pos.y, width: TIP_W }}
+          className={`fixed z-50 -translate-x-1/2 ${pos.below ? "" : "-translate-y-full"} pointer-events-none border border-border bg-popover text-popover-foreground px-2.5 py-1.5 text-[11px] leading-snug font-sans font-normal normal-case tracking-normal text-left whitespace-normal shadow-md`}>
+          {text}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Small (i) next to a term, explaining it on hover or keyboard focus. */
+export function InfoTip({ text }: { text: string }) {
+  return (
+    <Tip text={text} focusable>
+      <Info className="h-3 w-3 ml-1 text-muted-foreground/70 hover:text-foreground" aria-hidden />
+    </Tip>
+  );
+}
+
 export function RatingBadge({ rating }: { rating: Rating }) {
   return (
-    <span
-      className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap ${RATING_CLASSES[rating]}`}
-    >
-      {RATING_LABELS[rating]}
-    </span>
+    <Tip text={RATING_HELP[rating]}>
+      <span
+        className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap ${RATING_CLASSES[rating]}`}
+      >
+        {RATING_LABELS[rating]}
+      </span>
+    </Tip>
   );
 }
 
@@ -118,11 +158,12 @@ export function cost(usd: number | undefined | null): string {
   return usd < 0.01 && usd > 0 ? " · <$0.01" : ` · $${usd.toFixed(2)}`;
 }
 
-export function BlockHeading({ title, children }: { title: string; children?: React.ReactNode }) {
+export function BlockHeading({ title, help, children }: { title: string; help?: string; children?: React.ReactNode }) {
   return (
     <div className="flex items-center gap-3 flex-wrap">
-      <h4 className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground font-medium">
+      <h4 className="inline-flex items-center text-[11px] font-mono uppercase tracking-widest text-muted-foreground font-medium">
         {title}
+        {help && <InfoTip text={help} />}
       </h4>
       <div className="flex-1" />
       {children}
