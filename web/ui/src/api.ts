@@ -192,6 +192,84 @@ export interface Market {
   events: MarketEvent[];
 }
 
+export type SimSource = "forward" | "backtest";
+
+export interface SimStats {
+  n_obs: number;
+  total_return: number;
+  max_drawdown: number;
+  sharpe?: number;
+  psr?: number;
+  dsr?: number | null;
+  verdict: string;
+  reasons: string[];
+}
+
+export interface SimSide {
+  final_equity: number;
+  pnl: number;
+  dividends: number;
+  costs: number;
+  stats: SimStats;
+}
+
+export interface SimHolding {
+  ticker: string;
+  rating: Rating;
+  rating_date: string;
+  shares: number;
+  price: number | null;
+  value: number;
+}
+
+export interface SimTrade {
+  date: string;
+  ticker: string;
+  rating: Rating;
+  side: "BUY" | "SELL";
+  shares: number;
+  price: number;
+  cost: number;
+}
+
+export interface EquityPoint {
+  date: string;
+  strategy: number;
+  benchmark?: number;
+}
+
+export interface Simulation {
+  error?: string;
+  generated: string;
+  settings: { starting_cash: number; rating_weights: Record<string, number>; cost_bps: number; universe_size: number };
+  tickers: string[];
+  strategy: SimSide;
+  benchmark: SimSide | null;
+  excess: SimStats | null;
+  holdings: SimHolding[];
+  cash: number;
+  trades: SimTrade[];
+  pending: { ticker: string; date: string; rating: Rating }[];
+  skipped: { ticker: string; date: string; rating: string; reason: string }[];
+  equity_curve: EquityPoint[];
+}
+
+export interface ScheduleSettings {
+  enabled: boolean;
+  weekday: number;
+  hour: number;
+  quick: boolean;
+  tickers: string[];
+}
+
+export interface Schedule {
+  settings: ScheduleSettings;
+  next_due: string;
+  tickers_now: string[];
+  last_week?: string;
+  last_run_id?: string;
+}
+
 const put = (body: unknown) => ({ method: "PUT", body: JSON.stringify(body) });
 
 export const api = {
@@ -222,6 +300,11 @@ export const api = {
     request<{ ok: boolean }>(`/api/watch/seen${eventId ? `?event_id=${eventId}` : ""}`, { method: "POST" }),
   watchRerun: (eventId: string) => request<WatchEvent>(`/api/watch/events/${eventId}/rerun`, { method: "POST" }),
   watchCheck: () => request<{ ok: boolean }>("/api/watch/check", { method: "POST" }),
+  simulation: (source: SimSource, includeContaminated: boolean, refresh = false) =>
+    request<Simulation>(`/api/simulation?source=${source}&include_contaminated=${includeContaminated}${refresh ? "&refresh=true" : ""}`),
+  schedule: () => request<Schedule>("/api/schedule"),
+  scheduleSettings: (body: Partial<ScheduleSettings>) => request<Schedule>("/api/schedule/settings", put(body)),
+  scheduleRun: () => request<Run>("/api/schedule/run", { method: "POST" }),
 };
 
 export const queryKeys = {
@@ -232,4 +315,6 @@ export const queryKeys = {
   runs: ["runs"] as const,
   models: ["models"] as const,
   watch: ["watch"] as const,
+  simulation: (source: SimSource, includeContaminated: boolean) => ["simulation", source, includeContaminated] as const,
+  schedule: ["schedule"] as const,
 };
