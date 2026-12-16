@@ -40,4 +40,12 @@ DEFAULT_CONFIG = {
     "tool_vendors": {
         # Example: "get_stock_data": "alpha_vantage",  # Override category default
     },
+    # Paper-money simulation that trades the saved ratings (`tradingagents simulate`)
+    "simulation": {
+        "starting_cash": 100_000.0,
+        # Share of each ticker's slot (equity / number of tickers) to hold per rating
+        "rating_weights": {"BUY": 1.0, "OVERWEIGHT": 0.5, "HOLD": 0.25, "UNDERWEIGHT": 0.0, "SELL": 0.0},
+        "cost_bps": 10.0,  # per side, on traded value
+        "universe_size": None,  # None = number of tickers that have ratings
+    },
 }

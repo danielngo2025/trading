@@ -1,0 +1,102 @@
+"""Load saved ratings, fetch prices and run the strategy against an equal-weight benchmark."""
+
+import json
+from datetime import date, timedelta
+from pathlib import Path
+
+import pandas as pd
+import yfinance as yf
+
+from tradingagents.default_config import DEFAULT_CONFIG
+from tradingagents.simulation.ledger import Rating, SimResult, simulate
+from tradingagents.simulation.stats import evaluate
+
+
+def results_root(config: dict) -> Path:
+    return Path(config["results_dir"]).resolve()
+
+
+def load_ratings(config: dict, start: str | None = None, end: str | None = None) -> list[Rating]:
+    """Ratings the web app saved under results/web/analyses/<ticker>/<date>.json."""
+    out = []
+    for path in sorted((results_root(config) / "web" / "analyses").glob("*/*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        day, rating = data.get("trade_date"), (data.get("rating") or "").upper()
+        if not day or (start and day < start) or (end and day > end):
+            continue
+        out.append(Rating(data["ticker"], day, rating))
+    return out
+
+
+def fetch_prices(tickers: list[str], start: str, end: str | None = None) -> dict[str, pd.DataFrame]:
+    # Raw prices plus dividends paid to cash, so the P&L matches a real account.
+    stop = (pd.Timestamp(end) + timedelta(days=1)).strftime("%Y-%m-%d") if end else None
+    out = {}
+    for ticker in tickers:
+        hist = yf.Ticker(ticker).history(start=start, end=stop, auto_adjust=False, actions=True)
+        if hist.empty:
+            continue
+        hist.index = pd.DatetimeIndex(hist.index.tz_localize(None).normalize())
+        out[ticker] = hist[["Open", "Close", "Dividends"]].sort_index()
+    return out
+
+
+def _summary(result: SimResult, starting_cash: float, n_trials: int) -> dict:
+    final = float(result.equity.iloc[-1]) if len(result.equity) else starting_cash
+    return {
+        "final_equity": final,
+        "pnl": final - starting_cash,
+        "dividends": result.dividends,
+        "costs": result.costs,
+        "stats": evaluate(result.returns, n_trials),
+    }
+
+
+def run_simulation(config: dict | None = None, start: str | None = None, end: str | None = None,
+                   n_trials: int = 1, prices: dict[str, pd.DataFrame] | None = None) -> dict:
+    config = config or DEFAULT_CONFIG
+    sim = {**DEFAULT_CONFIG["simulation"], **config.get("simulation", {})}
+    cash = float(sim["starting_cash"])
+    ratings = load_ratings(config, start, end)
+    if not ratings:
+        return {"error": "No saved ratings found. Run some analyses in the web app first."}
+
+    tickers = sorted({r.ticker for r in ratings})
+    first = min(r.date for r in ratings)
+    if prices is None:
+        prices = fetch_prices(tickers, first, end)
+    slots = sim["universe_size"] or len(tickers)
+    strategy = simulate(ratings, prices, cash, sim["rating_weights"], sim["cost_bps"], slots)
+
+    benchmark = None
+    if len(strategy.equity):
+        # Buy every rated ticker equally on the strategy's first trading day and just hold.
+        day_before = (strategy.equity.index[0] - timedelta(days=1)).strftime("%Y-%m-%d")
+        hold = [Rating(t, day_before, "BUY") for t in prices]
+        benchmark = simulate(hold, prices, cash, {"BUY": 1.0}, sim["cost_bps"], len(prices) or 1)
+
+    curve = pd.DataFrame({"strategy": strategy.equity})
+    if benchmark is not None:
+        curve["benchmark"] = benchmark.equity
+    report = {
+        "generated": date.today().isoformat(),
+        "settings": {**sim, "universe_size": slots, "n_trials": n_trials, "start": start, "end": end},
+        "tickers": tickers,
+        "strategy": _summary(strategy, cash, n_trials),
+        "benchmark": _summary(benchmark, cash, 1) if benchmark else None,
+        "excess": evaluate(strategy.returns - benchmark.returns, n_trials) if benchmark else None,
+        "positions": strategy.positions,
+        "cash": strategy.cash,
+        "trades": strategy.trades,
+        "pending": [r.__dict__ for r in strategy.pending],
+        "skipped": strategy.skipped,
+        "equity_curve": [
+            {"date": d.strftime("%Y-%m-%d"), **{k: round(float(v), 2) for k, v in row.items() if pd.notna(v)}}
+            for d, row in curve.iterrows()
+        ],
+    }
+    out = results_root(config) / "simulation" / "latest.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    report["saved_to"] = str(out)
+    return report
