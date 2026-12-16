@@ -1273,5 +1273,91 @@ def analyze():
     run_analysis()
 
 
+def _parse_weights(pairs: list[str]) -> dict[str, float]:
+    weights = {}
+    for pair in pairs:
+        name, _, value = pair.partition("=")
+        weights[name.strip().upper()] = float(value)
+    return weights
+
+
+@app.command()
+def simulate(
+    start: Optional[str] = typer.Option(None, help="First rating date to trade, YYYY-MM-DD"),
+    end: Optional[str] = typer.Option(None, help="Last date to include, YYYY-MM-DD"),
+    cash: Optional[float] = typer.Option(None, help="Starting paper cash"),
+    cost_bps: Optional[float] = typer.Option(None, help="Trading cost per side in basis points"),
+    weight: list[str] = typer.Option([], help="Override a rating's weight, e.g. --weight HOLD=0"),
+    trials: int = typer.Option(1, help="How many setups (models, prompts, weights) you have tried"),
+    show_trades: bool = typer.Option(False, "--trades", help="List every fill"),
+):
+    """Trade the saved ratings with paper money and show profit and loss over time."""
+    from tradingagents.simulation.runner import run_simulation
+
+    sim = dict(DEFAULT_CONFIG["simulation"])
+    if cash is not None:
+        sim["starting_cash"] = cash
+    if cost_bps is not None:
+        sim["cost_bps"] = cost_bps
+    sim["rating_weights"] = {**sim["rating_weights"], **_parse_weights(weight)}
+    report = run_simulation({**DEFAULT_CONFIG, "simulation": sim}, start, end, trials)
+    if "error" in report:
+        console.print(f"[red]{report['error']}[/red]")
+        raise typer.Exit(1)
+
+    money = lambda v: f"${v:,.2f}"
+    pct = lambda v: f"{v:+.2%}"
+    start_cash = sim["starting_cash"]
+    table = Table(title="Paper portfolio vs buy-and-hold", box=box.SIMPLE_HEAD)
+    table.add_column("")
+    table.add_column("Ratings strategy", justify="right")
+    table.add_column("Buy & hold all", justify="right")
+    rows = [("strategy", report["strategy"]), ("benchmark", report["benchmark"])]
+    for label, fn in [
+        ("Final equity", lambda s: money(s["final_equity"])),
+        ("Profit / loss", lambda s: f"{money(s['pnl'])} ({pct(s['pnl'] / start_cash)})"),
+        ("Max drawdown", lambda s: f"{s['stats']['max_drawdown']:.1%}"),
+        ("Dividends", lambda s: money(s["dividends"])),
+        ("Trading costs", lambda s: money(s["costs"])),
+        ("Sharpe (annual)", lambda s: f"{s['stats']['sharpe']:.2f}" if "sharpe" in s["stats"] else "n/a"),
+    ]:
+        table.add_row(label, *(fn(s) if s else "-" for _, s in rows))
+    console.print(f"Starting cash {money(start_cash)} · {len(report['tickers'])} tickers · "
+                  f"weights {sim['rating_weights']}")
+    console.print(table)
+
+    curve = report["equity_curve"]
+    if curve:
+        history = Table(title="Equity over time (weekly)", box=box.SIMPLE_HEAD)
+        for col in ("Date", "Strategy", "Buy & hold"):
+            history.add_column(col, justify="right")
+        weekly = curve[::5] + ([curve[-1]] if (len(curve) - 1) % 5 else [])
+        for point in weekly:
+            history.add_row(point["date"], money(point["strategy"]), money(point.get("benchmark", 0)))
+        console.print(history)
+
+    if report["positions"]:
+        console.print("Holdings: " + ", ".join(f"{t} {n}" for t, n in report["positions"].items())
+                      + f" · cash {money(report['cash'])}")
+    if show_trades:
+        trades = Table(title="Fills", box=box.SIMPLE_HEAD)
+        for col in ("Date", "Ticker", "Rating", "Side", "Shares", "Price", "Cost"):
+            trades.add_column(col)
+        for t in report["trades"]:
+            trades.add_row(t["date"], t["ticker"], t["rating"], t["side"], str(t["shares"]),
+                           f"{t['price']:.2f}", f"{t['cost']:.2f}")
+        console.print(trades)
+    for r in report["pending"]:
+        console.print(f"[yellow]Pending:[/yellow] {r['ticker']} {r['rating']} from {r['date']} fills at the next open")
+    for r in report["skipped"]:
+        console.print(f"[yellow]Skipped:[/yellow] {r['ticker']} {r['rating'] or 'no rating'} from {r['date']}: {r['reason']}")
+
+    verdict = report["excess"] or report["strategy"]["stats"]
+    console.print(f"\n[bold]Does it beat buy-and-hold? {verdict['verdict'].upper()}[/bold]")
+    for reason in verdict["reasons"]:
+        console.print(f"  - {reason}")
+    console.print(f"[dim]Paper money only. Saved to {report['saved_to']}[/dim]")
+
+
 if __name__ == "__main__":
     app()
