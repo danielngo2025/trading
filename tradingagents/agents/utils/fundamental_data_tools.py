@@ -1,6 +1,12 @@
 from langchain_core.tools import tool
 from typing import Annotated
+from tradingagents.dataflows.config import get_config
 from tradingagents.dataflows.interface import route_to_vendor
+
+BACKTEST_FUNDAMENTALS = (
+    "Fundamentals overview unavailable in backtest mode: it is a live snapshot that would leak "
+    "post-{date} data. Use get_balance_sheet, get_cashflow and get_income_statement instead."
+)
 
 
 @tool
@@ -17,6 +23,8 @@ def get_fundamentals(
     Returns:
         str: A formatted report containing comprehensive fundamental data
     """
+    if get_config().get("backtest_mode"):
+        return BACKTEST_FUNDAMENTALS.format(date=curr_date)
     return route_to_vendor("get_fundamentals", ticker, curr_date)
 
 

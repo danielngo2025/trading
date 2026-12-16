@@ -17,3 +17,16 @@ cd web/ui && npm run dev
 - One run at a time; stocks are analysed sequentially. Restarting the server marks in-flight runs as interrupted.
 - LLM provider/models come from `tradingagents/default_config.py`.
 - Port: `TA_WEB_PORT` (default 8765).
+
+## Backtest and paper simulation
+
+```bash
+# rate past dates (separate store: results/web/backtest/); refuses dates the model may remember
+uv run python -m web.api.backtest --start 2026-10-01 --knowledge-cutoff YYYY-MM-DD --max-runs 20
+
+# trade the ratings with paper money vs buy-and-hold
+uv run tradingagents simulate                    # forward ratings, made at the time
+uv run tradingagents simulate --source backtest  # past-date ratings
+```
+
+Backtest mode hides the live fundamentals snapshot and prices each run at that day's close. yfinance news only reaches back a few weeks, and without `--knowledge-cutoff` every past date counts as contaminated (the model may know what happened).

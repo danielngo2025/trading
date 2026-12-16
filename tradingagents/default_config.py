@@ -40,6 +40,11 @@ DEFAULT_CONFIG = {
     "tool_vendors": {
         # Example: "get_stock_data": "alpha_vantage",  # Override category default
     },
+    # Past-date runs: blocks today's fundamentals snapshot; set by the backtest command
+    "backtest_mode": False,
+    # Last date the LLM may know market outcomes for; ratings on or before it are "contaminated".
+    # None = unknown, so every past-date rating counts as contaminated.
+    "knowledge_cutoff": None,
     # Paper-money simulation that trades the saved ratings (`tradingagents simulate`)
     "simulation": {
         "starting_cash": 100_000.0,

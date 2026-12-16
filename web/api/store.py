@@ -9,6 +9,8 @@ from web.api.quality import data_warnings
 
 ROOT = Path(DEFAULT_CONFIG["results_dir"]).resolve() / "web"
 ANALYSES = ROOT / "analyses"
+# Past-date runs live apart so they never show up as current ratings in the UI or forward simulation.
+BACKTEST_ANALYSES = ROOT / "backtest" / "analyses"
 RUNS = ROOT / "runs"
 
 _lock = threading.Lock()
@@ -33,16 +35,21 @@ def _read(path: Path) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _analyses(backtest: bool) -> Path:
+    return BACKTEST_ANALYSES if backtest else ANALYSES
+
+
 def save_analysis(analysis: dict) -> None:
-    _write(ANALYSES / _safe(analysis["ticker"]) / f"{analysis['trade_date']}.json", analysis)
+    folder = _analyses(analysis.get("backtest", False)) / _safe(analysis["ticker"])
+    _write(folder / f"{analysis['trade_date']}.json", analysis)
 
 
-def get_analysis(ticker: str, trade_date: str) -> dict | None:
-    return _read(ANALYSES / _safe(ticker) / f"{trade_date}.json")
+def get_analysis(ticker: str, trade_date: str, backtest: bool = False) -> dict | None:
+    return _read(_analyses(backtest) / _safe(ticker) / f"{trade_date}.json")
 
 
-def analysis_dates(ticker: str) -> list[str]:
-    folder = ANALYSES / _safe(ticker)
+def analysis_dates(ticker: str, backtest: bool = False) -> list[str]:
+    folder = _analyses(backtest) / _safe(ticker)
     if not folder.exists():
         return []
     return sorted((p.stem for p in folder.glob("*.json")), reverse=True)
