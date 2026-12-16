@@ -1,0 +1,39 @@
+import type { Rating } from "./api";
+
+export const RATING_HELP: Record<Rating, string> = {
+  BUY: "Strongest positive call: buy the stock or add to it. The paper portfolio holds the full slot for this stock.",
+  OVERWEIGHT: "Positive, but less sure than Buy: own more than a normal amount and add gradually. The paper portfolio holds half the slot.",
+  HOLD: "Neutral: keep what you have and do nothing. The paper portfolio holds a quarter of the slot.",
+  UNDERWEIGHT: "Mildly negative: own less than normal, so trim the position or take some profit. The paper portfolio sells it (0%).",
+  SELL: "Negative: get out of the stock, or don't buy it. The paper portfolio sells it (0%).",
+  UNKNOWN: "The agents' final decision couldn't be read as one of the five ratings.",
+};
+
+export const RATING_SCALE =
+  "Five-step scale, most to least positive: Buy, Overweight, Hold, Underweight, Sell. " +
+  "Overweight and Underweight are the milder versions of Buy and Sell. Hover a badge for details.";
+
+export const TERMS = {
+  slot: "The paper money is split equally between the tracked stocks; each stock's share is its slot. The rating decides how much of the slot is invested.",
+  paperEquity: "What the pretend account is worth now: cash plus shares valued at the last closing price.",
+  pnl: "Profit or loss: how much the account gained or lost compared with the starting cash.",
+  drawdown: "Max drawdown: the biggest drop from a high point to a later low. It shows how painful the worst stretch was.",
+  buyHold: "Buy & hold: the comparison. Put equal money in every tracked stock on day one and never trade. Beating this is the real test.",
+  vsBuyHold: "Strategy profit minus buy & hold profit. Positive means trading on the ratings did better than doing nothing.",
+  verdict: "A statistics check on whether the lead over buy & hold is likely skill or just luck. It needs at least 60 trading days before it can say the edge looks real.",
+  forward: "Forward: ratings made on the day itself, so the AI couldn't know what happened next. The honest test.",
+  backtest: "Backtest: ratings made later for past dates. Faster to collect, but the AI may remember what actually happened.",
+  contaminated: "Dates before the AI's training cutoff. It may already know how those stocks moved, so results there look better than they should.",
+  bps: "Basis points: 1 bp = 0.01%. 10 bps per side means each buy or sell costs 0.1% of its value.",
+  quick: "Skips the three risk analysts' debate: about half the time and cost, at the price of a slightly less careful rating.",
+  weekly: "Re-rates every tracked stock once a week so the paper portfolio trades on fresh ratings. Runs only while this server is on.",
+  lastClose: "The stock's price at the end of the latest trading day.",
+  pending: "Rated after the last trading session, so it trades at the next market open.",
+  sma: "Simple moving average: the average closing price over the last N trading days. Price above it suggests an uptrend, below a downtrend.",
+  rsi: "Relative Strength Index (0-100): how strong recent gains are versus losses. Above 70 is often called overbought, below 30 oversold.",
+  macd: "MACD: the gap between a fast and a slow moving average, showing momentum. Above its signal line leans bullish, below leans bearish.",
+  signal: "A 9-day average of MACD. MACD crossing above it is a common buy signal, crossing below a sell signal.",
+  histogram: "MACD minus its signal line. Green bars mean momentum is improving, red bars mean it is fading.",
+  range52w: "The lowest and highest price over the past year, and where today's price sits between them.",
+  longTerm: "A separate long-term view from a value-investor agent, judging the business and its price rather than the next few weeks.",
+} as const;

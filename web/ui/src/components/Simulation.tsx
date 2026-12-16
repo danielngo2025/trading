@@ -7,8 +7,9 @@ import {
 } from "../api";
 import { Legend, Panel, domainOf, useWidth, type Series } from "./Charts";
 import {
-  BlockHeading, EmptyState, Notice, RatingBadge, Segmented, Skeleton, btn, btnGhost, changeColor,
+  BlockHeading, EmptyState, InfoTip, Notice, RatingBadge, Segmented, Skeleton, btn, btnGhost, changeColor,
 } from "./shared";
+import { RATING_SCALE, TERMS } from "../glossary";
 
 const money = (v: number) => v.toLocaleString(undefined, { style: "currency", currency: "CAD", maximumFractionDigits: 0 });
 const pct = (v: number) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(2)}%`;
@@ -19,10 +20,12 @@ const SERIES: Series<EquityPoint>[] = [
   { key: "benchmark", label: "Buy & hold all", className: "stroke-chart-1", dashed: true },
 ];
 
-function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+function Stat({ label, help, value, sub, tone }: { label: string; help: string; value: string; sub?: string; tone?: string }) {
   return (
     <div className="border border-border px-3 py-2">
-      <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">{label}</div>
+      <div className="inline-flex items-center text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+        {label}<InfoTip text={help} />
+      </div>
       <div className={`text-lg font-medium tabular-nums ${tone ?? ""}`}>{value}</div>
       {sub && <div className="text-[11px] text-muted-foreground tabular-nums">{sub}</div>}
     </div>
@@ -61,12 +64,12 @@ function Summary({ sim }: { sim: Sim }) {
   const lead = sim.benchmark ? sim.strategy.pnl - sim.benchmark.pnl : null;
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-      <Stat label="Paper equity" value={money(sim.strategy.final_equity)} sub={`from ${money(start)}`} />
-      <Stat label="Strategy P/L" value={side(sim.strategy)} tone={changeColor(sim.strategy.pnl)}
+      <Stat label="Paper equity" help={TERMS.paperEquity} value={money(sim.strategy.final_equity)} sub={`from ${money(start)}`} />
+      <Stat label="Strategy P/L" help={`${TERMS.pnl} ${TERMS.drawdown}`} value={side(sim.strategy)} tone={changeColor(sim.strategy.pnl)}
         sub={`max drawdown ${(sim.strategy.stats.max_drawdown * 100).toFixed(1)}%`} />
-      <Stat label="Buy & hold P/L" value={side(sim.benchmark)} tone={changeColor(sim.benchmark?.pnl ?? null)}
+      <Stat label="Buy & hold P/L" help={TERMS.buyHold} value={side(sim.benchmark)} tone={changeColor(sim.benchmark?.pnl ?? null)}
         sub={sim.benchmark ? `max drawdown ${(sim.benchmark.stats.max_drawdown * 100).toFixed(1)}%` : undefined} />
-      <Stat label="Vs buy & hold" value={lead == null ? "—" : money(lead)} tone={changeColor(lead)}
+      <Stat label="Vs buy & hold" help={TERMS.vsBuyHold} value={lead == null ? "—" : money(lead)} tone={changeColor(lead)}
         sub={`${sim.strategy.stats.n_obs} trading days`} />
     </div>
   );
@@ -78,9 +81,10 @@ function Holdings({ sim }: { sim: Sim }) {
       <table className="w-full text-xs">
         <thead className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
           <tr className="border-b border-border">
-            <th className="text-left px-3 py-2">Ticker</th><th className="text-left px-3 py-2">Rating</th>
+            <th className="text-left px-3 py-2">Ticker</th>
+            <th className="text-left px-3 py-2"><span className="inline-flex items-center">Rating<InfoTip text={RATING_SCALE} /></span></th>
             <th className="text-left px-3 py-2">Rated</th><th className="text-right px-3 py-2">Shares</th>
-            <th className="text-right px-3 py-2">Last close</th><th className="text-right px-3 py-2">Value</th>
+            <th className="text-right px-3 py-2"><span className="inline-flex items-center">Last close<InfoTip text={TERMS.lastClose} /></span></th><th className="text-right px-3 py-2">Value</th>
           </tr>
         </thead>
         <tbody className="tabular-nums">
@@ -149,7 +153,7 @@ function SchedulePanel() {
         <CalendarClock className="h-4 w-4 text-muted-foreground" />
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={settings.enabled} onChange={(e) => save.mutate({ enabled: e.target.checked })} />
-          Re-rate weekly
+          Re-rate weekly<InfoTip text={TERMS.weekly} />
         </label>
         <label className="flex items-center gap-1.5">
           on
@@ -166,7 +170,7 @@ function SchedulePanel() {
         </label>
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={settings.quick} onChange={(e) => save.mutate({ quick: e.target.checked })} />
-          Quick (skip risk debate)
+          Quick (skip risk debate)<InfoTip text={TERMS.quick} />
         </label>
         <div className="flex-1" />
         <button className={btn} disabled={runNow.isPending || !tickers_now.length} onClick={() => runNow.mutate()}>
@@ -207,10 +211,11 @@ export function Simulation() {
           value={source}
           onChange={setSource}
         />
+        <InfoTip text={`${TERMS.forward} ${TERMS.backtest}`} />
         {source === "backtest" && (
           <label className="flex items-center gap-1.5 text-xs">
             <input type="checkbox" checked={contaminated} onChange={(e) => setContaminated(e.target.checked)} />
-            Include dates the model may remember
+            Include dates the model may remember<InfoTip text={TERMS.contaminated} />
           </label>
         )}
         <div className="flex-1" />
@@ -229,8 +234,8 @@ export function Simulation() {
         <>
           <Notice label="Paper money">
             {money(data.settings.starting_cash)} split across {data.settings.universe_size} tickers; each rating holds
-            Buy 100%, Overweight 50%, Hold 25%, Underweight/Sell 0% of its slot. Fills at the next open,{" "}
-            {data.settings.cost_bps} bps per side, dividends to cash.
+            Buy 100%, Overweight 50%, Hold 25%, Underweight/Sell 0% of its slot<InfoTip text={TERMS.slot} />.
+            Fills at the next open, {data.settings.cost_bps} bps<InfoTip text={TERMS.bps} /> per side, dividends to cash.
             {contaminated && " Includes dates the model may remember: treat this as an upper bound."}
           </Notice>
           <Summary sim={data} />
@@ -239,7 +244,7 @@ export function Simulation() {
             : <p className="text-xs text-muted-foreground">The curve starts after the first fill.</p>}
 
           <div className="space-y-2">
-            <BlockHeading title="Does it beat buy-and-hold?">
+            <BlockHeading title="Does it beat buy-and-hold?" help={TERMS.verdict}>
               <span className="text-xs font-medium uppercase">{verdict.verdict}</span>
             </BlockHeading>
             <ul className="text-xs text-muted-foreground list-disc pl-5 space-y-0.5">
@@ -252,7 +257,7 @@ export function Simulation() {
             <Holdings sim={data} />
             {data.pending.map((p) => (
               <p key={`${p.ticker}${p.date}`} className="text-xs text-muted-foreground">
-                Pending: {p.ticker} {p.rating} from {p.date} fills at the next open.
+                Pending<InfoTip text={TERMS.pending} />: {p.ticker} {p.rating} from {p.date} fills at the next open.
               </p>
             ))}
             {data.skipped.map((s) => (

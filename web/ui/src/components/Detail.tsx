@@ -21,7 +21,9 @@ import {
   price,
   signed,
   tokens,
+  InfoTip,
 } from "./shared";
+import { TERMS } from "../glossary";
 
 type Section = "analysts" | "research" | "trader" | "risk" | "value";
 
@@ -132,7 +134,7 @@ export function Detail({ ticker, onBack, onSelect }: {
         <RatingBadge rating={data.rating} />
         {data.value_rating && (
           <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
-            Long-term <RatingBadge rating={data.value_rating} />
+            Long-term<InfoTip text={TERMS.longTerm} /> <RatingBadge rating={data.value_rating} />
           </span>
         )}
         <div className="flex-1" />

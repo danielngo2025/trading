@@ -14,7 +14,10 @@ import {
   duration,
   price,
   signed,
+  InfoTip,
+  Tip,
 } from "./shared";
+import { RATING_SCALE, TERMS } from "../glossary";
 
 type Filter = Rating | "all";
 
@@ -47,8 +50,8 @@ function Row({ a, onSelect }: { a: AnalysisSummary; onSelect: (ticker: string) =
         <div className="flex items-center gap-1.5">
           <RatingBadge rating={a.rating} />
           {a.value_rating && (
-            <span title="Long-term (value investor) rating" className="inline-flex items-center gap-1">
-              <span className="text-[10px] font-mono text-muted-foreground">LT</span>
+            <span className="inline-flex items-center gap-1">
+              <Tip text={TERMS.longTerm}><span className="text-[10px] font-mono text-muted-foreground">LT</span></Tip>
               <RatingBadge rating={a.value_rating} />
             </span>
           )}
@@ -123,7 +126,9 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
           <thead>
             <tr className="bg-accent/20 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
               <th className="px-3 py-2 text-left font-medium">Ticker</th>
-              <th className="px-3 py-2 text-left font-medium">Rating</th>
+              <th className="px-3 py-2 text-left font-medium">
+                <span className="inline-flex items-center">Rating<InfoTip text={RATING_SCALE} /></span>
+              </th>
               <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Trend</th>
               <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Price</th>
               <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Day</th>

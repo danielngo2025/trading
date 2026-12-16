@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, queryKeys, type ChartPoint, type Market, type MarketEvent } from "../api";
-import { BlockHeading, Notice, Segmented, changeColor, price, signed } from "./shared";
+import { BlockHeading, InfoTip, Notice, Segmented, changeColor, price, signed } from "./shared";
+import { TERMS } from "../glossary";
 
 type Range = "1m" | "3m";
 const RANGES: { key: Range; label: string; days: number }[] = [
@@ -30,6 +31,7 @@ export interface Series<P = ChartPoint> {
   label: string;
   className: string;
   dashed?: boolean;
+  help?: string;
 }
 
 function niceTicks(min: number, max: number, count = 4): number[] {
@@ -133,12 +135,12 @@ export function domainOf<P>(points: P[], keys: (keyof P)[], padRatio = 0.06): [n
 
 const PRICE_SERIES: Series[] = [
   { key: "close", label: "Close", className: "stroke-foreground" },
-  { key: "sma20", label: "SMA 20", className: "stroke-chart-2", dashed: true },
-  { key: "sma50", label: "SMA 50", className: "stroke-chart-1", dashed: true },
+  { key: "sma20", label: "SMA 20", className: "stroke-chart-2", dashed: true, help: TERMS.sma },
+  { key: "sma50", label: "SMA 50", className: "stroke-chart-1", dashed: true, help: TERMS.sma },
 ];
 const MACD_SERIES: Series[] = [
-  { key: "macd", label: "MACD", className: "stroke-foreground" },
-  { key: "signal", label: "Signal", className: "stroke-chart-1", dashed: true },
+  { key: "macd", label: "MACD", className: "stroke-foreground", help: TERMS.macd },
+  { key: "signal", label: "Signal", className: "stroke-chart-1", dashed: true, help: TERMS.signal },
 ];
 
 export function Legend<P>({ series, extra }: { series: Series<P>[]; extra?: React.ReactNode }) {
@@ -149,6 +151,7 @@ export function Legend<P>({ series, extra }: { series: Series<P>[]; extra?: Reac
           <svg width={14} height={4}><line x1={0} x2={14} y1={2} y2={2} strokeWidth={2}
             strokeDasharray={s.dashed ? "3 2" : undefined} className={s.className} /></svg>
           {s.label}
+          {s.help && <InfoTip text={s.help} />}
         </span>
       ))}
       {extra}
@@ -168,6 +171,8 @@ function Tooltip({ point }: { point: ChartPoint | undefined }) {
 
 type Signal = "Bullish" | "Bearish" | "Neutral";
 const SIGNAL_CLASS: Record<Signal, string> = { Bullish: UP, Bearish: "text-destructive", Neutral: "text-muted-foreground" };
+
+const SNAPSHOT_HELP: [string, string][] = [["RSI", TERMS.rsi], ["MACD", TERMS.macd], ["SMA", TERMS.sma], ["52-week", TERMS.range52w]];
 
 function snapshotRows(m: Market, last: number | null): { label: string; value: string; signal: Signal; note: string }[] {
   const s = m.summary;
@@ -274,12 +279,12 @@ export function MarketPanel({ ticker }: { ticker: string }) {
               <Panel points={points} width={width} height={200} series={PRICE_SERIES}
                 domain={domainOf(points, ["close", "sma20", "sma50"])} hover={hover} onHover={setHover}
                 format={(v) => v.toFixed(v >= 100 ? 0 : 2)} />
-              <Legend series={[{ key: "rsi", label: "RSI 14", className: "stroke-chart-2" }]}
+              <Legend series={[{ key: "rsi", label: "RSI 14", className: "stroke-chart-2", help: TERMS.rsi }]}
                 extra={<span>· dashed lines at 30 / 70</span>} />
               <Panel points={points} width={width} height={80}
                 series={[{ key: "rsi", label: "RSI 14", className: "stroke-chart-2" }]}
                 domain={[0, 100]} ticks={[0, 30, 70, 100]} guides={[30, 70]} hover={hover} onHover={setHover} format={(v) => v.toFixed(0)} />
-              <Legend series={MACD_SERIES} extra={<span>· bars = histogram</span>} />
+              <Legend series={MACD_SERIES} extra={<span className="inline-flex items-center">· bars = histogram<InfoTip text={TERMS.histogram} /></span>} />
               <Panel points={points} width={width} height={90} series={MACD_SERIES} bars="hist"
                 domain={macdDomain} guides={[0]} hover={hover} onHover={setHover} format={(v) => v.toFixed(1)} showDates />
             </>
@@ -294,7 +299,13 @@ export function MarketPanel({ ticker }: { ticker: string }) {
             <tbody>
               {snapshotRows(data, last).map((r) => (
                 <tr key={r.label} className="border-b border-border last:border-0">
-                  <td className="py-1.5 px-3 text-muted-foreground whitespace-nowrap">{r.label}</td>
+                  <td className="py-1.5 px-3 text-muted-foreground whitespace-nowrap">
+                    <span className="inline-flex items-center">
+                      {r.label}
+                      {SNAPSHOT_HELP.find(([k]) => r.label.includes(k)) &&
+                        <InfoTip text={SNAPSHOT_HELP.find(([k]) => r.label.includes(k))![1]} />}
+                    </span>
+                  </td>
                   <td className="py-1.5 px-3 font-mono tabular-nums whitespace-nowrap">{r.value}</td>
                   <td className={`py-1.5 px-3 font-medium ${SIGNAL_CLASS[r.signal]}`}>{r.signal}</td>
                   <td className="py-1.5 px-3 text-muted-foreground">{r.note}</td>
