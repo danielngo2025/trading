@@ -16,13 +16,19 @@ def results_root(config: dict) -> Path:
     return Path(config["results_dir"]).resolve()
 
 
-def load_ratings(config: dict, start: str | None = None, end: str | None = None) -> list[Rating]:
-    """Ratings the web app saved under results/web/analyses/<ticker>/<date>.json."""
+SOURCES = {"forward": ("web", "analyses"), "backtest": ("web", "backtest", "analyses")}
+
+
+def load_ratings(config: dict, start: str | None = None, end: str | None = None,
+                 source: str = "forward", include_contaminated: bool = False) -> list[Rating]:
+    """Ratings the web app saved: forward ones made at the time, or past-date backtest ones."""
     out = []
-    for path in sorted((results_root(config) / "web" / "analyses").glob("*/*.json")):
+    for path in sorted(results_root(config).joinpath(*SOURCES[source]).glob("*/*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         day, rating = data.get("trade_date"), (data.get("rating") or "").upper()
         if not day or (start and day < start) or (end and day > end):
+            continue
+        if data.get("contaminated") and not include_contaminated:
             continue
         out.append(Rating(data["ticker"], day, rating))
     return out
@@ -53,13 +59,16 @@ def _summary(result: SimResult, starting_cash: float, n_trials: int) -> dict:
 
 
 def run_simulation(config: dict | None = None, start: str | None = None, end: str | None = None,
-                   n_trials: int = 1, prices: dict[str, pd.DataFrame] | None = None) -> dict:
+                   n_trials: int = 1, prices: dict[str, pd.DataFrame] | None = None,
+                   source: str = "forward", include_contaminated: bool = False) -> dict:
     config = config or DEFAULT_CONFIG
     sim = {**DEFAULT_CONFIG["simulation"], **config.get("simulation", {})}
     cash = float(sim["starting_cash"])
-    ratings = load_ratings(config, start, end)
+    ratings = load_ratings(config, start, end, source, include_contaminated)
     if not ratings:
-        return {"error": "No saved ratings found. Run some analyses in the web app first."}
+        hint = ("Run `python -m web.api.backtest` first, or add --include-contaminated."
+                if source == "backtest" else "Run some analyses in the web app first.")
+        return {"error": f"No saved {source} ratings found. {hint}"}
 
     tickers = sorted({r.ticker for r in ratings})
     first = min(r.date for r in ratings)
@@ -80,7 +89,8 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
         curve["benchmark"] = benchmark.equity
     report = {
         "generated": date.today().isoformat(),
-        "settings": {**sim, "universe_size": slots, "n_trials": n_trials, "start": start, "end": end},
+        "settings": {**sim, "universe_size": slots, "n_trials": n_trials, "start": start, "end": end,
+                     "source": source, "include_contaminated": include_contaminated},
         "tickers": tickers,
         "strategy": _summary(strategy, cash, n_trials),
         "benchmark": _summary(benchmark, cash, 1) if benchmark else None,
@@ -95,7 +105,7 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
             for d, row in curve.iterrows()
         ],
     }
-    out = results_root(config) / "simulation" / "latest.json"
+    out = results_root(config) / "simulation" / ("latest.json" if source == "forward" else "backtest.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     report["saved_to"] = str(out)

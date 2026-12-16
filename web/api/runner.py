@@ -124,12 +124,12 @@ class TokenCounter(BaseCallbackHandler):
                     "cost_usd": round(self.cost_usd, 4)}
 
 
-def _recent_fundamentals(ticker: str, trade_date: str) -> dict | None:
+def _recent_fundamentals(ticker: str, trade_date: str, backtest: bool = False) -> dict | None:
     target = datetime.strptime(trade_date, "%Y-%m-%d")
-    for d in store.analysis_dates(ticker):
+    for d in store.analysis_dates(ticker, backtest):
         age = (target - datetime.strptime(d, "%Y-%m-%d")).days
         if 0 <= age <= FUNDAMENTALS_MAX_AGE_DAYS:
-            source = store.get_analysis(ticker, d) or {}
+            source = store.get_analysis(ticker, d, backtest) or {}
             reports = source.get("reports") or {}
             # Don't carry forward a report from a run that had any data gap; it may rest on a wrong price.
             if reports.get("fundamentals") and not data_warnings(reports, (source.get("quote") or {}).get("price")):
@@ -141,6 +141,21 @@ def _resolve_trade_date(requested: str) -> str:
     # Same roll-back the graph applies, so a Saturday request finds Friday's saved analysis.
     from tradingagents.graph.propagation import _last_trading_day
     return _last_trading_day(requested)
+
+
+def is_contaminated(trade_date: str, knowledge_cutoff: str | None) -> bool:
+    # The model may remember what happened after any date up to its training cutoff.
+    return knowledge_cutoff is None or trade_date <= knowledge_cutoff
+
+
+def _historical_quote(ticker: str, trade_date: str) -> dict:
+    # Today's quote would make the data-gap check flag every past-date report.
+    import yfinance as yf
+    day = datetime.strptime(trade_date, "%Y-%m-%d")
+    hist = yf.Ticker(ticker).history(start=(day - timedelta(days=10)).strftime("%Y-%m-%d"),
+                                     end=(day + timedelta(days=1)).strftime("%Y-%m-%d"), auto_adjust=False)
+    price = float(hist["Close"].iloc[-1]) if not hist.empty else None
+    return {"market_cap": None, "price": price, "change_pct": None, "currency": None}
 
 
 def _update_item(run: dict, ticker: str, **fields) -> None:
@@ -196,13 +211,16 @@ def _analyze(graph, counter: TokenCounter, run: dict, ticker: str, company: str 
         "model": {"provider": run["config"]["llm_provider"], "deep": run["config"]["deep_think_llm"],
                   "quick": run["config"]["quick_think_llm"],
                   "analyst": getattr(graph.analyst_llm, "model", None) or run["config"]["quick_think_llm"]},
-        "quote": _quote(ticker),
+        "quote": _historical_quote(ticker, final["trade_date"]) if run.get("backtest") else _quote(ticker),
         "tokens": counter.snapshot(),
         "timings": _phase_timings(started, marks),
         "reused": {"fundamentals": reused_fundamentals["date"]} if reused_fundamentals else {},
         "note": note,
         "reports": _extract_reports(final),
     }
+    if run.get("backtest"):
+        analysis["backtest"] = True
+        analysis["contaminated"] = is_contaminated(final["trade_date"], run["config"].get("knowledge_cutoff"))
     store.save_analysis(analysis)
     _update_item(run, ticker, status="done", stage=None, stages_done=len(STAGES),
                  rating=analysis["rating"], tokens=analysis["tokens"], finished_at=time.time())
@@ -241,7 +259,8 @@ def _execute(run_id: str) -> None:
         if run_id in _cancelled:
             _update_item(run, ticker, status="cancelled")
             continue
-        existing = None if run.get("force") else store.get_analysis(ticker, trade_date)
+        backtest = run.get("backtest", False)
+        existing = None if run.get("force") else store.get_analysis(ticker, trade_date, backtest)
         # A result built on missing data isn't worth keeping; analyse it again.
         if existing and not data_warnings(existing.get("reports") or {}, (existing.get("quote") or {}).get("price")):
             now = time.time()
@@ -250,7 +269,7 @@ def _execute(run_id: str) -> None:
             continue
         try:
             reuse = run.get("reuse_fundamentals") and not run.get("force")
-            fundamentals = _recent_fundamentals(ticker, trade_date) if reuse else None
+            fundamentals = _recent_fundamentals(ticker, trade_date, backtest) if reuse else None
             analysts = [a for a in ALL_ANALYSTS if not (fundamentals and a == "fundamentals")]
             _analyze(graph_for(analysts), counter, run, ticker, item.get("company"), fundamentals, item.get("note"))
         except Exception as exc:
@@ -288,9 +307,10 @@ def start_worker() -> None:
 
 def create_run(tickers: list[dict], trade_date: str | None, quick: bool, provider: str | None = None,
                deep_model: str | None = None, quick_model: str | None = None, force: bool = False,
-               reuse_fundamentals: bool = True) -> dict:
+               reuse_fundamentals: bool = True, backtest: bool = False, enqueue: bool = True) -> dict:
     config = DEFAULT_CONFIG.copy()
     config["skip_risk_debate"] = quick
+    config["backtest_mode"] = backtest
     if provider:
         config["llm_provider"] = provider
     if deep_model:
@@ -305,16 +325,19 @@ def create_run(tickers: list[dict], trade_date: str | None, quick: bool, provide
         "quick": quick,
         "force": force,
         "reuse_fundamentals": reuse_fundamentals,
+        "backtest": backtest,
         "config": {k: config[k] for k in ("llm_provider", "deep_think_llm", "quick_think_llm", "analyst_llm",
                                           "max_debate_rounds", "max_risk_discuss_rounds",
-                                          "skip_risk_debate")} | {"data_vendors": config["data_vendors"]},
+                                          "skip_risk_debate", "backtest_mode", "knowledge_cutoff")}
+                  | {"data_vendors": config["data_vendors"]},
         "items": [{"ticker": t["ticker"], "company": t.get("company"), "note": t.get("note"),
                    "status": "queued", "stage": None, "stages_done": 0} for t in tickers],
-        "source": "watcher" if any(t.get("note") for t in tickers) else "user",
+        "source": "backtest" if backtest else "watcher" if any(t.get("note") for t in tickers) else "user",
         "stages": [{"key": k, "label": label} for k, label, _ in STAGES],
     }
     store.save_run(run)
-    _queue.put(run["id"])
+    if enqueue:
+        _queue.put(run["id"])
     return run
 
 

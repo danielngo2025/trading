@@ -1290,6 +1290,8 @@ def simulate(
     weight: list[str] = typer.Option([], help="Override a rating's weight, e.g. --weight HOLD=0"),
     trials: int = typer.Option(1, help="How many setups (models, prompts, weights) you have tried"),
     show_trades: bool = typer.Option(False, "--trades", help="List every fill"),
+    source: str = typer.Option("forward", help="forward (rated at the time) or backtest (rated later)"),
+    include_contaminated: bool = typer.Option(False, help="Backtest only: keep dates the model may remember"),
 ):
     """Trade the saved ratings with paper money and show profit and loss over time."""
     from tradingagents.simulation.runner import run_simulation
@@ -1300,7 +1302,11 @@ def simulate(
     if cost_bps is not None:
         sim["cost_bps"] = cost_bps
     sim["rating_weights"] = {**sim["rating_weights"], **_parse_weights(weight)}
-    report = run_simulation({**DEFAULT_CONFIG, "simulation": sim}, start, end, trials)
+    if source not in ("forward", "backtest"):
+        console.print("[red]--source must be forward or backtest[/red]")
+        raise typer.Exit(1)
+    report = run_simulation({**DEFAULT_CONFIG, "simulation": sim}, start, end, trials,
+                            source=source, include_contaminated=include_contaminated)
     if "error" in report:
         console.print(f"[red]{report['error']}[/red]")
         raise typer.Exit(1)
@@ -1356,6 +1362,8 @@ def simulate(
     console.print(f"\n[bold]Does it beat buy-and-hold? {verdict['verdict'].upper()}[/bold]")
     for reason in verdict["reasons"]:
         console.print(f"  - {reason}")
+    if include_contaminated:
+        console.print("[yellow]Includes dates the model may remember: treat this as an upper bound.[/yellow]")
     console.print(f"[dim]Paper money only. Saved to {report['saved_to']}[/dim]")
 
 
