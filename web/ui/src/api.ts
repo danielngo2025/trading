@@ -57,6 +57,15 @@ export type ReportKey =
   | "bull" | "bear" | "research_manager" | "trader"
   | "aggressive" | "conservative" | "neutral" | "final" | "value";
 
+export interface Forecast {
+  expected_pct: number;
+  scenarios: Record<"bull" | "base" | "bear", { p: number; excess_pct: number }>;
+  benchmark: string;
+  horizon_days: number;
+  volatility_pct: number;
+  volatility_estimated: boolean;
+}
+
 export interface AnalysisSummary {
   ticker: string;
   company: string | null;
@@ -65,7 +74,7 @@ export interface AnalysisSummary {
   // Long-term owner's view; absent on analyses made before it existed.
   value_rating?: Rating | null;
   // Absent on analyses made before ratings were computed from forecasts.
-  forecast?: { expected_pct?: number | null; benchmark?: string } | null;
+  forecast?: Forecast | null;
   // 0-100, 50 = level with the index; null without a forecast.
   score?: number | null;
   // 1 = highest score; null when there is no recent forecast to compare.
@@ -84,6 +93,7 @@ export interface AnalysisSummary {
 
 export interface Analysis extends Omit<AnalysisSummary, "history"> {
   reports: Record<ReportKey, string>;
+  factors?: { factor: string; effect: string }[];
   dates: string[];
 }
 
