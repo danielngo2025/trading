@@ -52,6 +52,8 @@ The Portfolio Manager doesn't pick a rating. It forecasts bull, base and bear re
 
 Each stock also gets a score out of 100: the normal-curve position of its forecast divided by σ, so 50 is level with the index, Hold is about 40-60, Buy starts near 77 and Sell below 23. It is a restatement of the forecast, not a measured chance of beating the index. Each stock's page has a "Why this score" box with the three cases, the calculation and the factors the Portfolio Manager listed. The Run tab ranks rated stocks by score, highest first, leaving out forecasts more than 7 days older than the newest. The rank is relative: number 1 can still be forecast to trail the index, and it never affects position sizes.
 
+The simulation's cash is Canadian dollars: US prices and dividends are converted at each day's USD/CAD rate, so exchange-rate moves count in its results. Scores against the index stay in the stock's own currency.
+
 The Simulation page scores every rating against the index after 1 and 3 months. Ratings made before forecasts existed are averaged separately.
 
 ## Trading through Interactive Brokers
@@ -63,6 +65,6 @@ uv run tradingagents trade               # dry run: orders that would move the p
 uv run tradingagents trade --submit      # send them, approving each one (--yes skips that on paper only)
 ```
 
-Same sizing as the simulation, as DAY limit orders, capped by `live.max_position_pct` and `live.max_order_value`. A pass halts when the account is down `live.daily_loss_limit_pct` today or `results/live/KILL` exists. Every order is journaled to `results/live/orders.jsonl`.
+The account is assumed to be in Canadian dollars. US orders are sized and capped at the broker's USD/CAD rate, with the limit price in US dollars; without a rate they are skipped. Same sizing as the simulation, as DAY limit orders, capped by `live.max_position_pct` and `live.max_order_value`. A pass halts when the account is down `live.daily_loss_limit_pct` today or `results/live/KILL` exists. Every order is journaled to `results/live/orders.jsonl`.
 
 Live trading needs `live.enabled = True` in the config, `--live`, typing `LIVE`, and a per-order approval; while the forward simulation's verdict is not "edge looks real" it also needs `--ignore-gate`. The connection refuses an account whose type (paper `D…` vs live) doesn't match.

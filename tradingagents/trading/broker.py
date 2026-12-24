@@ -10,6 +10,7 @@ class Broker(Protocol):
     def start_of_day_value(self) -> float: ...
     def positions(self) -> dict[str, int]: ...
     def prices(self, tickers: list[str]) -> dict[str, float]: ...
+    def usd_cad(self) -> float | None: ...
     def place(self, order: Order) -> str: ...
 
 
@@ -66,15 +67,21 @@ class IBKRBroker:
         self.ib.qualifyContracts(contract)
         return contract
 
+    def _last_price(self, contract) -> float | None:
+        data = self.ib.reqMktData(contract, snapshot=True)
+        self.ib.sleep(2)
+        price = data.marketPrice() if data.marketPrice() == data.marketPrice() else data.close
+        return float(price) if price and price > 0 else None  # NaN and IBKR's -1 "no data" both fail
+
     def prices(self, tickers: list[str]) -> dict[str, float]:
-        out = {}
-        for t in tickers:
-            data = self.ib.reqMktData(self._contract(t), snapshot=True)
-            self.ib.sleep(2)
-            price = data.marketPrice() if data.marketPrice() == data.marketPrice() else data.close
-            if price and price == price:  # NaN check
-                out[t] = float(price)
-        return out
+        found = {t: self._last_price(self._contract(t)) for t in tickers}
+        return {t: p for t, p in found.items() if p}
+
+    def usd_cad(self) -> float | None:
+        from ib_async import Forex
+        contract = Forex("USDCAD")
+        self.ib.qualifyContracts(contract)
+        return self._last_price(contract)
 
     def place(self, order: Order) -> str:
         from ib_async import LimitOrder

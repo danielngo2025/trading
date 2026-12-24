@@ -1402,8 +1402,8 @@ def trade(
                         expect_paper=not live)
     try:
         approve = (lambda o: True) if (yes and not live) else (
-            lambda o: typer.confirm(f"{o.side} {o.quantity} {o.ticker} limit {o.limit_price:.2f} "
-                                    f"(~${o.value:,.0f}, rated {o.rating})?", default=False))
+            lambda o: typer.confirm(f"{o.side} {o.quantity} {o.ticker} limit {o.limit_price:.2f} {o.currency} "
+                                    f"(~${o.value:,.0f} CAD, rated {o.rating})?", default=False))
         result = trade_pass(broker, config, f"{account}:{broker.account}", submit, approve)
     finally:
         broker.close()
@@ -1413,11 +1413,11 @@ def trade(
         raise typer.Exit(1)
     console.print(f"{account.title()} account {broker.account} · net liquidation ${result['net_liquidation']:,.2f}")
     table = Table(title="Orders" if submit else "Planned orders (dry run; add --submit)", box=box.SIMPLE_HEAD)
-    for col in ("Side", "Ticker", "Qty", "Limit", "Value", "Rating", "Status"):
+    for col in ("Side", "Ticker", "Qty", "Limit", "Value (CAD)", "Rating", "Status"):
         table.add_column(col)
     for o in result["orders"]:
-        table.add_row(o["side"], o["ticker"], str(o["quantity"]), f"{o['limit_price']:.2f}",
-                      f"{o['quantity'] * o['limit_price']:,.0f}", o["rating"], o["status"])
+        table.add_row(o["side"], o["ticker"], str(o["quantity"]), f"{o['limit_price']:.2f} {o['currency']}",
+                      f"{o['value']:,.0f}", o["rating"], o["status"])
     console.print(table if result["orders"] else "Already at target; nothing to trade.")
     for note in result["notes"]:
         console.print(f"[yellow]{note}[/yellow]")
