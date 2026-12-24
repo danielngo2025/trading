@@ -58,7 +58,7 @@ def trade_pass(broker: Broker, config: dict, account: str, submit: bool,
         rate = broker.usd_cad()
         if rate:
             fx_rates["USD"] = rate
-    orders, notes = plan_orders(ratings, broker.positions(), broker.prices(sorted(ratings)), value,
+    orders, notes = plan_orders(ratings, broker.positions(sorted(ratings)), broker.prices(sorted(ratings)), value,
                                 sim["rating_weights"], limits, sim.get("universe_size"), fx_rates)
     results = []
     for order in orders:

@@ -2,10 +2,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from tradingagents.default_config import DEFAULT_CONFIG
 from tradingagents.simulation.ledger import Rating
-from tradingagents.trading.broker import ib_symbol, yahoo_ticker
+from tradingagents.trading.broker import IBKRBroker, ib_symbol
 from tradingagents.trading.execute import check_live_allowed, kill_switch_path, trade_pass
 from tradingagents.trading.orders import halt_reason, plan_orders
 
@@ -29,7 +31,7 @@ class FakeBroker:
     def start_of_day_value(self):
         return self.start
 
-    def positions(self):
+    def positions(self, tickers):
         return dict(self.held)
 
     def prices(self, tickers):
@@ -86,9 +88,50 @@ class PlanTests(unittest.TestCase):
         self.assertIn("down", halt_reason(10_000, 9_800, LIMITS, False))
         self.assertIn("kill", halt_reason(10_000, 10_000, LIMITS, True))
 
-    def test_tsx_symbol_mapping_round_trips(self):
-        self.assertEqual(ib_symbol("BIP.UN.TO"), ("BIP.UN", "TSE", "CAD"))
-        self.assertEqual(yahoo_ticker("RY", "TSE"), "RY.TO")
+    def test_symbols_use_the_brokers_spelling(self):
+        self.assertEqual(ib_symbol("RY.TO"), ("RY", "TSE", "CAD"))
+        self.assertEqual(ib_symbol("BIP-UN.TO"), ("BIP.UN", "TSE", "CAD"))
+        self.assertEqual(ib_symbol("PNG.V"), ("PNG", "VENTURE", "CAD"))
+        self.assertEqual(ib_symbol("BRK-B"), ("BRK B", "SMART", "USD"))
+
+
+class FakeIB:
+    """Knows two stocks; the account also holds an option on one of them."""
+    ids = {"BRK B": 1, "CTC.A": 2}
+
+    def __init__(self):
+        self.priced = []
+
+    def qualifyContracts(self, contract):
+        contract.conId = self.ids.get(contract.symbol, 0)
+
+    def positions(self, account):
+        rows = [(1, "BRK B", 5), (99, "BRK B", 1), (2, "CTC.A", 7)]
+        return [SimpleNamespace(contract=SimpleNamespace(conId=i, symbol=s), position=n) for i, s, n in rows]
+
+    def reqMktData(self, contract, snapshot):
+        self.priced.append(contract.symbol)
+        return SimpleNamespace(marketPrice=lambda: 10.0, close=10.0)
+
+    def sleep(self, seconds):
+        pass
+
+
+class IBKRBrokerTests(unittest.TestCase):
+    def setUp(self):
+        stock = lambda symbol, exchange, currency: SimpleNamespace(symbol=symbol, conId=0)
+        patch = mock.patch.dict("sys.modules", ib_async=SimpleNamespace(Stock=stock))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.broker = IBKRBroker.__new__(IBKRBroker)
+        self.broker.ib, self.broker.account, self.broker._contracts = FakeIB(), "DU123", {}
+
+    def test_share_classes_already_held_are_found(self):
+        self.assertEqual(self.broker.positions(["BRK-B", "CTC-A.TO", "NOPE"]), {"BRK-B": 5, "CTC-A.TO": 7})
+
+    def test_unrecognised_ticker_is_never_priced(self):
+        self.assertEqual(self.broker.prices(["BRK-B", "NOPE"]), {"BRK-B": 10.0})
+        self.assertEqual(self.broker.ib.priced, ["BRK B"])
 
 
 class ExecuteTests(unittest.TestCase):
