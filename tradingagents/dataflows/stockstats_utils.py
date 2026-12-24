@@ -162,6 +162,20 @@ def load_ohlcv(symbol: str, curr_date: str) -> pd.DataFrame:
     return data
 
 
+# Long enough for a holiday weekend on an exchange the trade date wasn't checked against.
+MAX_PRICE_AGE_DAYS = 5
+
+
+def require_fresh_prices(symbol: str, trade_date: str) -> None:
+    """Raise ValueError when the price history stops well before trade_date, as agents would quote the old price as current."""
+    data = load_ohlcv(symbol, trade_date)
+    if data.empty:
+        raise ValueError(f"No price history for {symbol}, so it can't be rated")
+    last = data["Date"].max()
+    if (pd.to_datetime(trade_date) - last).days > MAX_PRICE_AGE_DAYS:
+        raise ValueError(f"Prices for {symbol} stop at {last:%Y-%m-%d}, too old to rate it for {trade_date}")
+
+
 def filter_financials_by_date(data: pd.DataFrame, curr_date: str) -> pd.DataFrame:
     """Drop financial statement columns (fiscal period timestamps) after curr_date.
 

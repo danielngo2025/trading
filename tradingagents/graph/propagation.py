@@ -59,7 +59,10 @@ class Propagator:
         self, company_name: str, trade_date: str
     ) -> Dict[str, Any]:
         """Create the initial state for the agent graph."""
+        from tradingagents.dataflows.stockstats_utils import require_fresh_prices
+
         trade_date = _last_trading_day(str(trade_date))
+        require_fresh_prices(company_name, trade_date)
         return {
             "messages": [("human", company_name)],
             "company_of_interest": company_name,
