@@ -119,11 +119,12 @@ export function price(value: number | null, currency?: string | null): string {
   }`;
 }
 
-export function marketCap(value: number | null): string {
+export function marketCap(value: number | null, currency?: string | null): string {
   if (value == null) return "—";
-  if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T`;
-  if (value >= 1e9) return `$${(value / 1e9).toFixed(1)}B`;
-  return `$${(value / 1e6).toFixed(0)}M`;
+  const unit = currency && currency !== "CAD" ? ` ${currency}` : "";
+  if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T${unit}`;
+  if (value >= 1e9) return `$${(value / 1e9).toFixed(1)}B${unit}`;
+  return `$${(value / 1e6).toFixed(0)}M${unit}`;
 }
 
 export function signed(value: number | null, digits = 1): string {

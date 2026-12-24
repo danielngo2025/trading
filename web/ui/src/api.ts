@@ -12,7 +12,11 @@ export interface UniverseStock extends Quote {
   company: string;
   sector: string;
   rank: number;
+  // Added by the user, not part of the index.
+  custom?: boolean;
 }
+
+export type StockMarket = "CA" | "US";
 
 export interface Universe {
   name: string;
@@ -305,6 +309,13 @@ const put = (body: unknown) => ({ method: "PUT", body: JSON.stringify(body) });
 
 export const api = {
   universe: (refresh = false) => request<Universe>(`/api/universe${refresh ? "?refresh=true" : ""}`),
+  addTicker: (symbol: string, market: StockMarket) =>
+    request<{ ticker: string; added: boolean; universe: Universe }>("/api/universe/tickers", {
+      method: "POST",
+      body: JSON.stringify({ symbol, market }),
+    }),
+  removeTicker: (ticker: string) =>
+    request<Universe>(`/api/universe/tickers/${encodeURIComponent(ticker)}`, { method: "DELETE" }),
   analyses: () => request<{ analyses: AnalysisSummary[] }>("/api/analyses"),
   analysis: (ticker: string, date?: string) =>
     request<Analysis>(`/api/analyses/${encodeURIComponent(ticker)}${date ? `?date=${date}` : ""}`),
