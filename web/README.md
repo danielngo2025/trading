@@ -33,6 +33,22 @@ The server re-rates every tracked ticker weekly (default Friday 18:00 Toronto, a
 
 Backtest mode hides the live fundamentals snapshot and prices each run at that day's close. yfinance news only reaches back a few weeks, and without `--knowledge-cutoff` every past date counts as contaminated (the model may know what happened).
 
+## How ratings are made
+
+The Portfolio Manager doesn't pick a rating. It forecasts bull, base and bear returns against the index (XIU for `.TO`/`.V`, SPY otherwise) over 3 months, and `tradingagents/agents/utils/forecast.py` turns the average into a rating:
+
+| Rating | Expected return vs index | Slot held |
+|---|---|---|
+| Buy | at least +0.75σ | 100% |
+| Overweight | +0.25σ to +0.75σ | 75% |
+| Hold | within ±0.25σ | 50% |
+| Underweight | -0.25σ to -0.75σ | 25% |
+| Sell | -0.75σ or worse | 0% |
+
+σ is the stock's own 3-month volatility against the index, so expect mostly Holds. Bands live in `rating` and slot sizes in `simulation.rating_weights` in the config; Interactive Brokers orders use the same sizes. An unreadable forecast is saved as `UNKNOWN` and never traded.
+
+The Simulation page scores every rating against the index after 1 and 3 months. Ratings made before forecasts existed are averaged separately.
+
 ## Trading through Interactive Brokers
 
 ```bash

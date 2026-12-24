@@ -1,0 +1,111 @@
+"""Turn a three-scenario return forecast into a rating, with cutoffs scaled to the stock's volatility."""
+
+import json
+import logging
+import math
+
+import pandas as pd
+
+from tradingagents.dataflows.config import get_config
+from tradingagents.dataflows.stockstats_utils import load_ohlcv
+
+log = logging.getLogger(__name__)
+
+SCENARIOS = ("bull", "base", "bear")
+TRADING_DAYS = 252
+MIN_HISTORY = 60
+
+FORECAST_PROMPT = """Do not state a rating: fixed rules turn your forecast into one. Forecast the stock's return minus the {benchmark} return over the next {months} months.
+- News already in the price is not an edge. Most stocks have an expected excess return near zero; move away from zero only as far as the evidence supports, and equally readily in both directions.
+- Give bull, base and bear scenarios with probabilities that sum to 100.
+- The LAST line of your answer must be exactly one JSON object, outside any code block:
+{{"bull": {{"p": <int>, "excess_pct": <number>}}, "base": {{"p": <int>, "excess_pct": <number>}}, "bear": {{"p": <int>, "excess_pct": <number>}}}}"""
+
+
+def benchmark_for(ticker: str) -> str:
+    return "XIU.TO" if ticker.upper().endswith((".TO", ".V")) else "SPY"
+
+
+def forecast_prompt(ticker: str) -> str:
+    return FORECAST_PROMPT.format(benchmark=benchmark_for(ticker), months=round(get_config()["rating"]["horizon_days"] / 21))
+
+
+def _excess_volatility(ticker: str, benchmark: str, trade_date: str, days: int) -> float | None:
+    """One standard deviation of stock-minus-benchmark return over `days`, in %."""
+    closes = [load_ohlcv(s, trade_date).set_index("Date")["Close"] for s in (ticker, benchmark)]
+    daily = pd.concat(closes, axis=1, join="inner").tail(TRADING_DAYS + 1).pct_change().dropna()
+    if len(daily) < MIN_HISTORY:
+        return None
+    sigma = float((daily.iloc[:, 0] - daily.iloc[:, 1]).std()) * math.sqrt(days) * 100
+    return sigma if math.isfinite(sigma) and sigma > 0 else None
+
+
+def rating_cutoffs(ticker: str, trade_date: str) -> dict:
+    cfg = get_config()["rating"]
+    benchmark = benchmark_for(ticker)
+    try:
+        sigma = _excess_volatility(ticker, benchmark, trade_date, cfg["horizon_days"])
+    except Exception as exc:
+        log.warning("No volatility for %s: %s", ticker, exc)
+        sigma = None
+    used = sigma or cfg["fallback_volatility_pct"]
+    return {"benchmark": benchmark, "horizon_days": cfg["horizon_days"], "volatility_pct": round(used, 2),
+            "volatility_estimated": sigma is None,
+            "hold_pct": round(used * cfg["hold_band"], 2), "strong_pct": round(used * cfg["strong_band"], 2)}
+
+
+def rate(expected_pct: float, cutoffs: dict) -> str:
+    if abs(expected_pct) < cutoffs["hold_pct"]:
+        return "HOLD"
+    strong = abs(expected_pct) >= cutoffs["strong_pct"]
+    if expected_pct > 0:
+        return "BUY" if strong else "OVERWEIGHT"
+    return "SELL" if strong else "UNDERWEIGHT"
+
+
+def _valid(data) -> bool:
+    try:
+        rows = [(float(data[s]["p"]), float(data[s]["excess_pct"])) for s in SCENARIOS]
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (all(math.isfinite(p) and p >= 0 and math.isfinite(x) and abs(x) <= 200 for p, x in rows)
+            and abs(sum(p for p, _ in rows) - 100) <= 2 and rows[0][1] >= rows[1][1] >= rows[2][1])
+
+
+def parse_forecast(text: str) -> tuple[dict | None, str]:
+    """Return the last valid scenario object and the text without it."""
+    decoder = json.JSONDecoder()
+    for start in reversed([i for i, c in enumerate(text) if c == "{"]):
+        try:
+            data, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            continue
+        if _valid(data):
+            body = text[:start].rstrip().removesuffix("```json").removesuffix("```").rstrip()
+            return {s: {k: float(data[s][k]) for k in ("p", "excess_pct")} for s in SCENARIOS}, body
+    return None, text
+
+
+def _header(forecast: dict) -> str:
+    months = round(forecast["horizon_days"] / 21)
+    cases = ", ".join(f"{s} {v['excess_pct']:+.0f}% at {v['p']:.0f}%" for s, v in forecast["scenarios"].items())
+    return (f"**Rating: {forecast['rating']}** — expected {forecast['expected_pct']:+.1f}% vs {forecast['benchmark']} "
+            f"over {months} months ({cases}).\n\nFor this stock, Hold is within ±{forecast['hold_pct']:.1f}% "
+            f"and Buy/Sell start at ±{forecast['strong_pct']:.1f}%.")
+
+
+def forecast_and_rate(llm, prompt: str, ticker: str, trade_date: str) -> tuple[str, dict | None]:
+    """Ask for a forecast, rate it in code, and return the report led by that rating."""
+    for _ in range(2):
+        text = llm.invoke(prompt).content
+        scenarios, body = parse_forecast(text)
+        if scenarios:
+            break
+    else:
+        log.warning("No readable forecast for %s on %s", ticker, trade_date)
+        return f"**Rating: UNKNOWN** — the forecast could not be read.\n\n{text}", None
+    total = sum(v["p"] for v in scenarios.values())
+    expected = round(sum(v["p"] * v["excess_pct"] for v in scenarios.values()) / total, 2)
+    cutoffs = rating_cutoffs(ticker, trade_date)
+    forecast = {"rating": rate(expected, cutoffs), "expected_pct": expected, "scenarios": scenarios, **cutoffs}
+    return f"{_header(forecast)}\n\n{body}", forecast

@@ -70,4 +70,5 @@ class AgentState(MessagesState):
         RiskDebateState, "Current state of the debate on evaluating risk"
     ]
     final_trade_decision: Annotated[str, "Final decision made by the Risk Analysts"]
+    forecast: Annotated[dict, "Portfolio Manager's scenario forecast and the rating computed from it"]
     value_investor_report: Annotated[str, "Long-term owner's view, independent of the trading decision"]

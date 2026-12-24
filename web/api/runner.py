@@ -204,6 +204,7 @@ def _analyze(graph, counter: TokenCounter, run: dict, ticker: str, company: str 
         "company": company,
         "trade_date": final["trade_date"],
         "rating": _normalize_rating(raw_rating),
+        "forecast": final.get("forecast") or None,
         "value_rating": _long_term_rating(final.get("value_investor_report", "")),
         "run_id": run["id"],
         "created_at": time.time(),

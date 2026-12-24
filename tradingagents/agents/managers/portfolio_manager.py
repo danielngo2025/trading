@@ -1,4 +1,5 @@
 from tradingagents.agents.utils.agent_utils import build_instrument_context, get_language_instruction
+from tradingagents.agents.utils.forecast import forecast_and_rate, forecast_prompt
 
 
 def create_portfolio_manager(llm, memory):
@@ -22,18 +23,11 @@ def create_portfolio_manager(llm, memory):
         for i, rec in enumerate(past_memories, 1):
             past_memory_str += rec["recommendation"] + "\n\n"
 
-        prompt = f"""As the Portfolio Manager, synthesize the risk analysts' debate and deliver the final trading decision.
+        prompt = f"""As the Portfolio Manager, synthesize the risk analysts' debate and deliver the final forecast.
 
 {instrument_context}
 
 ---
-
-**Rating Scale** (use exactly one):
-- **Buy**: Strong conviction to enter or add to position
-- **Overweight**: Favorable outlook, gradually increase exposure
-- **Hold**: Maintain current position, no action needed
-- **Underweight**: Reduce exposure, take partial profits
-- **Sell**: Exit position or avoid entry
 
 **Context:**
 - Research Manager's investment plan: **{research_plan}**
@@ -41,11 +35,14 @@ def create_portfolio_manager(llm, memory):
 - Lessons from past decisions: **{past_memory_str}**
 
 **Required Output Structure** (strict, at most 400 words, tables over prose, no paragraph longer than 2 sentences):
-1. **Rating**: State one of Buy / Overweight / Hold / Underweight / Sell, plus a one-sentence why.
-2. **Action plan** table | Item | Detail | with rows Existing holders, New buyers / entry, Position size, Stop-loss, Target, Time horizon. Give price levels as $ figures. This is a long-only book: on Underweight or Sell, entry means the price that would make it worth buying, and never propose short positions.
-3. **Thesis** table | Factor | Evidence | Effect on rating | with the 4-6 factors that decided it, anchored in the debate and past reflections.
-4. **Upcoming catalysts** table | Timing | Event | Could move rating to | for scheduled or expected events in the next quarter named in the reports (earnings, dividends, deal closings, regulatory or macro dates). Write "None found" if there are none.
-5. **What would change the rating**: at most 3 bullets with concrete triggers.
+1. **View**: one sentence on what decided the forecast.
+2. **Action plan** table | Item | Detail | with rows Entry, Stop-loss, Target, Time horizon. Give price levels as $ figures. Position size follows from the rating, so leave it out. This is a long-only book: if the outlook is negative, entry means the price that would make it worth buying, and never propose short positions.
+3. **Thesis** table | Factor | Evidence | Effect on forecast | with the 4-6 factors that decided it, anchored in the debate and past reflections.
+4. **Upcoming catalysts** table | Timing | Event | Could move forecast up or down | for scheduled or expected events in the next quarter named in the reports (earnings, dividends, deal closings, regulatory or macro dates). Write "None found" if there are none.
+5. **What would change the view**: at most 3 bullets with concrete triggers.
+6. The forecast line described below.
+
+{forecast_prompt(state["company_of_interest"])}
 
 ---
 
@@ -56,10 +53,10 @@ def create_portfolio_manager(llm, memory):
 
 Be decisive and ground every conclusion in specific evidence from the analysts.{get_language_instruction()}"""
 
-        response = llm.invoke(prompt)
+        decision, forecast = forecast_and_rate(llm, prompt, state["company_of_interest"], state["trade_date"])
 
         new_risk_debate_state = {
-            "judge_decision": response.content,
+            "judge_decision": decision,
             "history": risk_debate_state["history"],
             "aggressive_history": risk_debate_state["aggressive_history"],
             "conservative_history": risk_debate_state["conservative_history"],
@@ -73,7 +70,8 @@ Be decisive and ground every conclusion in specific evidence from the analysts.{
 
         return {
             "risk_debate_state": new_risk_debate_state,
-            "final_trade_decision": response.content,
+            "final_trade_decision": decision,
+            "forecast": forecast or {},
         }
 
     return portfolio_manager_node

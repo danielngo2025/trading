@@ -3,11 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, LineChart, Play, RefreshCw } from "lucide-react";
 import {
   api, queryKeys,
-  type EquityPoint, type Schedule, type SimSide, type SimSource, type Simulation as Sim,
+  type EquityPoint, type Rating, type Schedule, type Scorecard as Score, type SimSide, type SimSource, type Simulation as Sim,
 } from "../api";
 import { Legend, Panel, domainOf, useWidth, type Series } from "./Charts";
 import {
-  BlockHeading, EmptyState, InfoTip, Notice, RatingBadge, Segmented, Skeleton, btn, btnGhost, changeColor,
+  BlockHeading, EmptyState, InfoTip, Notice, RATING_LABELS, RatingBadge, Segmented, Skeleton, btn, btnGhost, changeColor,
 } from "./shared";
 import { RATING_SCALE, TERMS } from "../glossary";
 
@@ -130,6 +130,48 @@ function Fills({ sim }: { sim: Sim }) {
   );
 }
 
+const SCORED: Rating[] = ["BUY", "OVERWEIGHT", "HOLD", "UNDERWEIGHT", "SELL"];
+
+function ScoreTable({ title, group }: { title: string; group: Score["summary"]["forecast"] }) {
+  const total = group["1m"].scored + group["1m"].waiting;
+  if (!total) return null;
+  const cell = (rating: Rating, horizon: "1m" | "3m") => {
+    const hit = group[horizon].by_rating[rating];
+    return (
+      <td className={`px-3 py-1.5 text-right ${changeColor(hit?.avg_excess_pct ?? null)}`}>
+        {hit ? `${pct(hit.avg_excess_pct / 100)} (${hit.count})` : "—"}
+      </td>
+    );
+  };
+  const rank = group["3m"].rank_correlation ?? group["1m"].rank_correlation;
+  return (
+    <div className="border border-border overflow-x-auto">
+      <table className="w-full text-xs tabular-nums">
+        <thead className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+          <tr className="border-b border-border">
+            <th className="text-left px-3 py-2">{title}</th>
+            <th className="text-right px-3 py-2">1 month vs index</th>
+            <th className="text-right px-3 py-2">3 months vs index</th>
+          </tr>
+        </thead>
+        <tbody>
+          {SCORED.map((r) => (
+            <tr key={r} className="border-t border-border first:border-t-0">
+              <td className="px-3 py-1.5"><RatingBadge rating={r} /></td>
+              {cell(r, "1m")}
+              {cell(r, "3m")}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+        {total} ratings; {group["1m"].waiting} still waiting for 1 month, {group["3m"].waiting} for 3 months.
+        {rank != null && <> Rank correlation {rank.toFixed(2)}<InfoTip text={TERMS.rankCorrelation} /></>}
+      </p>
+    </div>
+  );
+}
+
 function SchedulePanel() {
   const qc = useQueryClient();
   const schedule = useQuery({ queryKey: queryKeys.schedule, queryFn: api.schedule });
@@ -234,7 +276,7 @@ export function Simulation() {
         <>
           <Notice label="Paper money">
             {money(data.settings.starting_cash)} split across {data.settings.universe_size} tickers; each rating holds
-            Buy 100%, Overweight 50%, Hold 25%, Underweight/Sell 0% of its slot<InfoTip text={TERMS.slot} />.
+            {" "}{SCORED.map((r) => `${RATING_LABELS[r]} ${Math.round((data.settings.rating_weights[r] ?? 0) * 100)}%`).join(", ")} of its slot<InfoTip text={TERMS.slot} />.
             Fills at the next open, {data.settings.cost_bps} bps<InfoTip text={TERMS.bps} /> per side, dividends to cash.
             {contaminated && " Includes dates the model may remember: treat this as an upper bound."}
           </Notice>
@@ -250,6 +292,12 @@ export function Simulation() {
             <ul className="text-xs text-muted-foreground list-disc pl-5 space-y-0.5">
               {verdict.reasons.map((r) => <li key={r}>{r}</li>)}
             </ul>
+          </div>
+
+          <div className="space-y-2">
+            <BlockHeading title="Were the ratings right?" help={TERMS.scorecard} />
+            <ScoreTable title="Forecast ratings" group={data.scorecard.summary.forecast} />
+            <ScoreTable title="Earlier ratings (no forecast)" group={data.scorecard.summary.earlier} />
           </div>
 
           <div className="space-y-2">
