@@ -62,6 +62,7 @@ function Row({ a, onSelect }: { a: AnalysisSummary; onSelect: (ticker: string) =
           )}
         </div>
       </td>
+      <td className="px-3 py-2 text-xs font-mono tabular-nums">{a.score == null ? "—" : Math.round(a.score)}</td>
       <td className="px-3 py-2 hidden md:table-cell">
         <RatingTrail history={a.history} />
       </td>
@@ -100,7 +101,7 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
 
   const rows = all
     .filter((a) => filter === "all" || a.rating === filter)
-    .sort((x, y) => RATING_ORDER[x.rating] - RATING_ORDER[y.rating] || x.ticker.localeCompare(y.ticker));
+    .sort((x, y) => RATING_ORDER[x.rating] - RATING_ORDER[y.rating] || (y.score ?? -1) - (x.score ?? -1) || x.ticker.localeCompare(y.ticker));
   const stale = all.filter((a) => daysSince(a.trade_date) > STALE_DAYS).length;
   const gaps = all.filter((a) => a.warnings.length > 0).length;
 
@@ -128,6 +129,9 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
               <th className="px-3 py-2 text-left font-medium">Ticker</th>
               <th className="px-3 py-2 text-left font-medium">
                 <span className="inline-flex items-center">Rating<InfoTip text={RATING_SCALE} /></span>
+              </th>
+              <th className="px-3 py-2 text-left font-medium">
+                <span className="inline-flex items-center">Score<InfoTip text={TERMS.score} /></span>
               </th>
               <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Trend</th>
               <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Price</th>

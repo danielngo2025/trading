@@ -5,6 +5,7 @@ import logging
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
+from statistics import NormalDist
 
 import pandas as pd
 
@@ -72,6 +73,12 @@ def rate(expected_pct: float, cutoffs: dict) -> str:
     if expected_pct > 0:
         return "BUY" if strong else "OVERWEIGHT"
     return "SELL" if strong else "UNDERWEIGHT"
+
+
+def forecast_score(forecast: dict | None) -> float | None:
+    """0-100, 50 = level with the index; same volatility scaling as the rating, so the two can't disagree."""
+    expected, sigma = ((forecast or {}).get(k) for k in ("expected_pct", "volatility_pct"))
+    return round(100 * NormalDist().cdf(expected / sigma), 1) if expected is not None and sigma else None
 
 
 def _valid(data) -> bool:

@@ -1,9 +1,10 @@
+from tradingagents.agents.utils.forecast import forecast_score
 from web.api import store
 
 
-def _save(ticker, trade_date, pct):
+def _save(ticker, trade_date, pct, sigma=10.0):
     store.save_analysis({"ticker": ticker, "trade_date": trade_date, "rating": "HOLD", "reports": {},
-                         "forecast": None if pct is None else {"expected_pct": pct}})
+                         "forecast": None if pct is None else {"expected_pct": pct, "volatility_pct": sigma}})
 
 
 def _ranks(tmp_path, monkeypatch, *saved):
@@ -27,3 +28,14 @@ def test_stale_and_missing_forecasts_are_not_ranked(tmp_path, monkeypatch):
 
 def test_no_forecasts_at_all(tmp_path, monkeypatch):
     assert _ranks(tmp_path, monkeypatch, ("A", "2026-11-20", None)) == {"A": None}
+
+
+def test_rank_follows_the_volatility_adjusted_score(tmp_path, monkeypatch):
+    ranks = _ranks(tmp_path, monkeypatch, ("STEADY", "2026-12-23", -3.0, 5.0), ("JUMPY", "2026-12-23", -4.0, 25.0))
+    assert ranks == {"JUMPY": 1, "STEADY": 2}
+
+
+def test_score_is_50_at_the_index_and_lines_up_with_the_rating_bands():
+    scores = [forecast_score({"expected_pct": pct, "volatility_pct": 10.0}) for pct in (-7.5, -2.5, 0, 2.5, 7.5)]
+    assert scores == [22.7, 40.1, 50.0, 59.9, 77.3]
+    assert forecast_score(None) is None
