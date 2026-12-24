@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Loader2, Play, RefreshCw, Square } from "lucide-react";
 import { api, queryKeys, type Models, type Run, type Rating, type UniverseStock } from "../api";
+import { TERMS } from "../glossary";
 import {
   BlockHeading,
   Notice,
@@ -30,15 +31,18 @@ interface ModelChoice {
 
 const MODEL_KEY = "ta.modelChoice";
 
-type SortKey = "market_cap" | "price" | "sector";
+type SortKey = "market_cap" | "price" | "sector" | "forecast_rank";
+type StockRow = UniverseStock & { forecast_rank: number | null; forecast_pct: number | null };
 interface Sort {
   key: SortKey;
   desc: boolean;
 }
-const SORT_LABEL: Record<SortKey, string> = { market_cap: "market cap", price: "price", sector: "sector" };
+const SORT_LABEL: Record<SortKey, string> = { market_cap: "market cap", price: "price", sector: "sector", forecast_rank: "forecast rank" };
+// Columns that read naturally from the smallest value.
+const ASCENDING_FIRST: SortKey[] = ["sector", "forecast_rank"];
 
 // Missing values always sink to the bottom, whichever the direction.
-function sortStocks(stocks: UniverseStock[], { key, desc }: Sort) {
+function sortStocks(stocks: StockRow[], { key, desc }: Sort) {
   return [...stocks].sort((a, b) => {
     const x = a[key];
     const y = b[key];
@@ -49,17 +53,18 @@ function sortStocks(stocks: UniverseStock[], { key, desc }: Sort) {
   });
 }
 
-function SortHeader({ label, col, sort, onSort, className }: {
+function SortHeader({ label, col, sort, onSort, className, title }: {
   label: string;
   col: SortKey;
   sort: Sort;
   onSort: (key: SortKey) => void;
   className: string;
+  title?: string;
 }) {
   const active = sort.key === col;
   const Arrow = sort.desc ? ArrowDown : ArrowUp;
   return (
-    <th className={className} aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"}>
+    <th className={className} title={title} aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"}>
       <button
         type="button"
         onClick={() => onSort(col)}
@@ -288,8 +293,15 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
   });
 
   const lastRating = useMemo(() => {
-    const map = new Map<string, { rating: Rating; date: string }>();
-    analyses.data?.analyses.forEach((a) => map.set(a.ticker, { rating: a.rating, date: a.trade_date }));
+    const map = new Map<string, { rating: Rating; date: string; rank: number | null; pct: number | null }>();
+    analyses.data?.analyses.forEach((a) =>
+      map.set(a.ticker, {
+        rating: a.rating,
+        date: a.trade_date,
+        rank: a.forecast_rank ?? null,
+        pct: a.forecast?.expected_pct ?? null,
+      }),
+    );
     return map;
   }, [analyses.data]);
   const lastDate = useMemo(() => {
@@ -301,13 +313,18 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
 
   const stocks = universe.data?.stocks ?? [];
   const sectors = useMemo(() => [...new Set(stocks.map((s) => s.sector).filter(Boolean))].sort(), [stocks]);
-  const visible = useMemo(
-    () => sortStocks(stocks.filter((s) => sector === "all" || s.sector === sector), sort),
-    [stocks, sector, sort],
-  );
-  // Same column flips direction; a new one starts biggest-first (A–Z for sector).
+  const visible = useMemo(() => {
+    const rows = stocks
+      .filter((s) => sector === "all" || s.sector === sector)
+      .map((s) => {
+        const last = lastRating.get(s.ticker);
+        return { ...s, forecast_rank: last?.rank ?? null, forecast_pct: last?.pct ?? null };
+      });
+    return sortStocks(rows, sort);
+  }, [stocks, sector, sort, lastRating]);
+  // Same column flips direction; a new one starts biggest-first unless it reads better the other way.
   const onSort = (key: SortKey) =>
-    setSort((prev) => (prev.key === key ? { key, desc: !prev.desc } : { key, desc: key !== "sector" }));
+    setSort((prev) => (prev.key === key ? { key, desc: !prev.desc } : { key, desc: !ASCENDING_FIRST.includes(key) }));
   const busy = activeRun != null && (activeRun.status === "queued" || activeRun.status === "running");
 
   const toggle = (ticker: string) =>
@@ -422,6 +439,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                   <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Day</th>
                   <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Last rating</th>
                   <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Last rating date</th>
+                  <SortHeader label="Forecast rank" col="forecast_rank" sort={sort} onSort={onSort} title={TERMS.forecastRank} className="px-3 py-2 text-left font-medium hidden md:table-cell" />
                 </tr>
               </thead>
               <tbody>
@@ -456,6 +474,16 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                     </td>
                     <td className="px-3 py-2 text-xs font-mono tabular-nums text-muted-foreground whitespace-nowrap hidden md:table-cell">
                       {lastRating.get(s.ticker)?.date ?? "—"}
+                    </td>
+                    <td className="px-3 py-2 text-xs font-mono tabular-nums whitespace-nowrap hidden md:table-cell">
+                      {s.forecast_rank == null ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <>
+                          {s.forecast_rank}
+                          <span className="ml-2 text-muted-foreground">{signed(s.forecast_pct)}</span>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}

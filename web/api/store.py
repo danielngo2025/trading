@@ -2,6 +2,7 @@
 
 import json
 import threading
+from datetime import date
 from pathlib import Path
 
 from tradingagents.default_config import DEFAULT_CONFIG
@@ -55,6 +56,20 @@ def analysis_dates(ticker: str, backtest: bool = False) -> list[str]:
     return sorted((p.stem for p in folder.glob("*.json")), reverse=True)
 
 
+# One weekly re-rate cycle; forecasts further apart than this aren't comparable.
+RANK_WINDOW_DAYS = 7
+
+
+def _add_forecast_ranks(summaries: list[dict]) -> None:
+    pct = {s["ticker"]: (s.get("forecast") or {}).get("expected_pct") for s in summaries}
+    dates = {s["ticker"]: date.fromisoformat(s["trade_date"]) for s in summaries if pct[s["ticker"]] is not None}
+    newest = max(dates.values(), default=None)
+    current = {t: pct[t] for t, d in dates.items() if (newest - d).days <= RANK_WINDOW_DAYS}
+    for s in summaries:
+        mine = current.get(s["ticker"])
+        s["forecast_rank"] = None if mine is None else 1 + sum(v > mine for v in current.values())
+
+
 def latest_analyses() -> list[dict]:
     """Newest analysis per ticker, without the long report bodies."""
     out = []
@@ -73,6 +88,7 @@ def latest_analyses() -> list[dict]:
                 for d in dates[:6]
             ]
             out.append(summary)
+    _add_forecast_ranks(out)
     return out
 
 

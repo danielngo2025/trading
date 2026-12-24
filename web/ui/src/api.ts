@@ -64,6 +64,10 @@ export interface AnalysisSummary {
   rating: Rating;
   // Long-term owner's view; absent on analyses made before it existed.
   value_rating?: Rating | null;
+  // Absent on analyses made before ratings were computed from forecasts.
+  forecast?: { expected_pct?: number | null; benchmark?: string } | null;
+  // 1 = strongest; null when there is no recent forecast to compare.
+  forecast_rank?: number | null;
   run_id: string;
   created_at: number;
   duration_s: number;
