@@ -8,21 +8,19 @@ from tradingagents.trading.orders import Order
 class Broker(Protocol):
     def net_liquidation(self) -> float: ...
     def start_of_day_value(self) -> float: ...
-    def positions(self) -> dict[str, int]: ...
+    def positions(self, tickers: list[str]) -> dict[str, int]: ...
     def prices(self, tickers: list[str]) -> dict[str, float]: ...
     def usd_cad(self) -> float | None: ...
     def place(self, order: Order) -> str: ...
 
 
 def ib_symbol(ticker: str) -> tuple[str, str, str]:
-    """RY.TO -> (RY, TSE, CAD); IBKR writes unit suffixes with a dot too (BIP.UN)."""
-    if ticker.upper().endswith(".TO"):
-        return ticker[:-3].upper(), "TSE", "CAD"
-    return ticker.upper(), "SMART", "USD"
-
-
-def yahoo_ticker(symbol: str, exchange: str) -> str:
-    return f"{symbol}.TO" if exchange == "TSE" else symbol
+    """Yahoo's CTC-A.TO is CTC.A at IBKR in Canada; its BRK-B is "BRK B" in the US."""
+    ticker = ticker.upper()
+    for suffix, exchange in ((".TO", "TSE"), (".V", "VENTURE")):
+        if ticker.endswith(suffix):
+            return ticker.removesuffix(suffix).replace("-", "."), exchange, "CAD"
+    return ticker.replace("-", " "), "SMART", "USD"
 
 
 class IBKRBroker:
@@ -40,6 +38,7 @@ class IBKRBroker:
             kind = "paper" if expect_paper else "live"
             raise RuntimeError(f"Connected account {account} is not a {kind} account; check the port.")
         self.account = account
+        self._contracts: dict[str, object] = {}
 
     def _summary(self, tag: str) -> float:
         for v in self.ib.accountSummary(self.account):
@@ -53,19 +52,20 @@ class IBKRBroker:
     def start_of_day_value(self) -> float:
         return self._summary("PreviousDayEquityWithLoanValue") or self.net_liquidation()
 
-    def positions(self) -> dict[str, int]:
-        out = {}
-        for p in self.ib.positions(self.account):
-            c = p.contract
-            out[yahoo_ticker(c.symbol.replace(" ", "."), c.primaryExchange or c.exchange)] = int(p.position)
-        return out
+    def positions(self, tickers: list[str]) -> dict[str, int]:
+        # Matched by contract ID: a spelling mismatch would hide a holding and buy it twice.
+        held = {p.contract.conId: int(p.position) for p in self.ib.positions(self.account)}
+        contracts = {t: self._contract(t) for t in tickers}
+        return {t: held[c.conId] for t, c in contracts.items() if c and c.conId in held}
 
     def _contract(self, ticker: str):
+        """The broker's contract, or None when it doesn't recognise the ticker."""
         from ib_async import Stock
-        symbol, exchange, currency = ib_symbol(ticker)
-        contract = Stock(symbol, exchange, currency)
-        self.ib.qualifyContracts(contract)
-        return contract
+        if ticker not in self._contracts:
+            contract = Stock(*ib_symbol(ticker))
+            self.ib.qualifyContracts(contract)
+            self._contracts[ticker] = contract if contract.conId else None
+        return self._contracts[ticker]
 
     def _last_price(self, contract) -> float | None:
         data = self.ib.reqMktData(contract, snapshot=True)
@@ -74,7 +74,9 @@ class IBKRBroker:
         return float(price) if price and price > 0 else None  # NaN and IBKR's -1 "no data" both fail
 
     def prices(self, tickers: list[str]) -> dict[str, float]:
-        found = {t: self._last_price(self._contract(t)) for t in tickers}
+        # A ticker the broker doesn't recognise gets no price, so the planner skips it with a note.
+        known = {t: c for t in tickers if (c := self._contract(t))}
+        found = {t: self._last_price(c) for t, c in known.items()}
         return {t: p for t, p in found.items() if p}
 
     def usd_cad(self) -> float | None:
