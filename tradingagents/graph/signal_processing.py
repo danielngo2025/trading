@@ -1,10 +1,8 @@
 # TradingAgents/graph/signal_processing.py
 
-import re
 from typing import Any
 
-# Written by forecast_and_rate, so the saved rating is always the computed one.
-_COMPUTED = re.compile(r"\*\*Rating: (BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL|UNKNOWN)\*\*")
+from tradingagents.agents.utils.forecast import computed_rating
 
 
 class SignalProcessor:
@@ -24,9 +22,9 @@ class SignalProcessor:
         Returns:
             Extracted rating (BUY, OVERWEIGHT, HOLD, UNDERWEIGHT, or SELL)
         """
-        computed = _COMPUTED.match(full_signal)
+        computed = computed_rating(full_signal)
         if computed:
-            return computed.group(1)
+            return computed
 
         messages = [
             (

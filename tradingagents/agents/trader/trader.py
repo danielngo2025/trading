@@ -1,6 +1,7 @@
 import functools
 
 from tradingagents.agents.utils.agent_utils import build_instrument_context
+from tradingagents.agents.utils.forecast import computed_rating
 
 
 def create_trader(llm, memory):
@@ -25,22 +26,23 @@ def create_trader(llm, memory):
 
         context = {
             "role": "user",
-            "content": f"Based on a comprehensive analysis by a team of analysts, here is an investment plan tailored for {company_name}. {instrument_context} This plan incorporates insights from current technical market trends, macroeconomic indicators, and social media sentiment. Use this plan as a foundation for evaluating your next trading decision.\n\nProposed Investment Plan: {investment_plan}\n\nLeverage these insights to make an informed and strategic decision.",
+            "content": f"Based on a comprehensive analysis by a team of analysts, here is an investment plan tailored for {company_name}. {instrument_context} This plan incorporates insights from current technical market trends, macroeconomic indicators, and social media sentiment. The rating at the top was computed from the forecast and is final.\n\nProposed Investment Plan: {investment_plan}\n\nTurn it into a trade plan that fits that rating.",
         }
 
         messages = [
             {
                 "role": "system",
-                "content": f"""You are a trading agent analyzing market data to make investment decisions. Based on your analysis, provide a specific recommendation: buy, overweight, hold, underweight or sell. Sell means exit or avoid; do not propose short positions. End with a firm decision and always conclude your response with 'FINAL TRANSACTION PROPOSAL: **BUY/OVERWEIGHT/HOLD/UNDERWEIGHT/SELL**' (pick one) to confirm your recommendation. Keep it under 200 words: one line of rationale, then a markdown table | Item | Detail | with Action, Entry, Size, Stop-loss, Target and Horizon, then at most 3 bullets. Apply lessons from past decisions to strengthen your analysis. Here are reflections from similar situations you traded in and the lessons learned: {past_memory_str}""",
+                "content": f"""You are a trading agent planning how to execute a rating that has already been set. Do not change it, argue for another one, or state a rating yourself. This is a long-only book: do not propose short positions. Position size follows from the rating, so leave it out. Keep it under 200 words: one line of rationale, then a markdown table | Item | Detail | with Entry, Stop-loss, Target and Horizon, then at most 3 bullets on execution risks. Apply lessons from past decisions to strengthen your analysis. Here are reflections from similar situations you traded in and the lessons learned: {past_memory_str}""",
             },
             context,
         ]
 
         result = llm.invoke(messages)
 
+        rating = computed_rating(investment_plan) or "UNKNOWN"
         return {
             "messages": [result],
-            "trader_investment_plan": result.content,
+            "trader_investment_plan": f"{result.content}\n\nFINAL TRANSACTION PROPOSAL: **{rating}**",
             "sender": name,
         }
 

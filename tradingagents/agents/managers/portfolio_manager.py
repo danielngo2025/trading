@@ -53,7 +53,8 @@ def create_portfolio_manager(llm, memory):
 
 Be decisive and ground every conclusion in specific evidence from the analysts.{get_language_instruction()}"""
 
-        decision, forecast = forecast_and_rate(llm, prompt, state["company_of_interest"], state["trade_date"])
+        decision, forecast = forecast_and_rate(
+            llm, {"Final": prompt}, state["company_of_interest"], state["trade_date"])
 
         new_risk_debate_state = {
             "judge_decision": decision,

@@ -35,6 +35,8 @@ Backtest mode hides the live fundamentals snapshot and prices each run at that d
 
 ## How ratings are made
 
+The Research Manager reads the bull/bear debate in both orders and averages the two forecasts, because a single forecast can move by a few points between runs. The Trader plans around the resulting rating but can't change it.
+
 The Portfolio Manager doesn't pick a rating. It forecasts bull, base and bear returns against the index (XIU for `.TO`/`.V`, SPY otherwise) over 3 months, and `tradingagents/agents/utils/forecast.py` turns the average into a rating:
 
 | Rating | Expected return vs index | Slot held |

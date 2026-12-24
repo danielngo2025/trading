@@ -3,6 +3,8 @@
 import json
 import logging
 import math
+import re
+from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 
@@ -20,6 +22,15 @@ FORECAST_PROMPT = """Do not state a rating: fixed rules turn your forecast into 
 - Give bull, base and bear scenarios with probabilities that sum to 100.
 - The LAST line of your answer must be exactly one JSON object, outside any code block:
 {{"bull": {{"p": <int>, "excess_pct": <number>}}, "base": {{"p": <int>, "excess_pct": <number>}}, "bear": {{"p": <int>, "excess_pct": <number>}}}}"""
+
+
+# Matches the line _header writes, so later steps read the computed rating instead of judging it again.
+_COMPUTED = re.compile(r"\*\*Rating: (BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL|UNKNOWN)\*\*")
+
+
+def computed_rating(report: str) -> str | None:
+    match = _COMPUTED.match(report)
+    return match.group(1) if match else None
 
 
 def benchmark_for(ticker: str) -> str:
@@ -94,18 +105,46 @@ def _header(forecast: dict) -> str:
             f"and Buy/Sell start at ±{forecast['strong_pct']:.1f}%.")
 
 
-def forecast_and_rate(llm, prompt: str, ticker: str, trade_date: str) -> tuple[str, dict | None]:
-    """Ask for a forecast, rate it in code, and return the report led by that rating."""
+def _ask(llm, prompt: str) -> tuple[dict | None, str]:
     for _ in range(2):
         text = llm.invoke(prompt).content
         scenarios, body = parse_forecast(text)
         if scenarios:
-            break
-    else:
-        log.warning("No readable forecast for %s on %s", ticker, trade_date)
+            return scenarios, body
+    return None, text
+
+
+def _expected(scenarios: dict) -> float:
+    return sum(v["p"] * v["excess_pct"] for v in scenarios.values()) / sum(v["p"] for v in scenarios.values())
+
+
+def _average(forecasts: list[dict]) -> dict:
+    """Merge forecasts so the result's expected return is the mean of theirs."""
+    out = {}
+    for s in SCENARIOS:
+        # Shares of 1, so a forecast summing to 99 or 101 weighs the same as the rest.
+        cases = [(f[s]["p"] / sum(v["p"] for v in f.values()), f[s]["excess_pct"]) for f in forecasts]
+        p = sum(w for w, _ in cases)
+        move = sum(w * x for w, x in cases) / p if p else sum(x for _, x in cases) / len(cases)
+        out[s] = {"p": round(p / len(cases) * 100, 2), "excess_pct": round(move, 2)}
+    return out
+
+
+def forecast_and_rate(llm, prompts: dict[str, str], ticker: str, trade_date: str) -> tuple[str, dict | None]:
+    """Forecast from each labelled prompt, rate the average in code, and return the report led by that rating."""
+    with ThreadPoolExecutor(len(prompts)) as pool:
+        answers = dict(zip(prompts, pool.map(lambda p: _ask(llm, p), prompts.values())))
+    readable = {label: a for label, a in answers.items() if a[0]}
+    if len(readable) < len(answers):
+        log.warning("%d of %d forecasts unreadable for %s on %s", len(answers) - len(readable), len(answers),
+                    ticker, trade_date)
+    if not readable:
+        text = "\n\n".join(body for _, body in answers.values())
         return f"**Rating: UNKNOWN** — the forecast could not be read.\n\n{text}", None
-    total = sum(v["p"] for v in scenarios.values())
-    expected = round(sum(v["p"] * v["excess_pct"] for v in scenarios.values()) / total, 2)
+    scenarios = _average([f for f, _ in readable.values()])
+    expected = round(sum(_expected(f) for f, _ in readable.values()) / len(readable), 2)
     cutoffs = rating_cutoffs(ticker, trade_date)
     forecast = {"rating": rate(expected, cutoffs), "expected_pct": expected, "scenarios": scenarios, **cutoffs}
-    return f"{_header(forecast)}\n\n{body}", forecast
+    bodies = [body if len(prompts) == 1 else f"### {label} ({_expected(f):+.1f}%)\n\n{body}"
+              for label, (f, body) in readable.items()]
+    return "\n\n".join([_header(forecast), *bodies]), forecast
