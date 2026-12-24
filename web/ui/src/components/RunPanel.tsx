@@ -288,8 +288,8 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
   });
 
   const lastRating = useMemo(() => {
-    const map = new Map<string, Rating>();
-    analyses.data?.analyses.forEach((a) => map.set(a.ticker, a.rating));
+    const map = new Map<string, { rating: Rating; date: string }>();
+    analyses.data?.analyses.forEach((a) => map.set(a.ticker, { rating: a.rating, date: a.trade_date }));
     return map;
   }, [analyses.data]);
   const lastDate = useMemo(() => {
@@ -421,6 +421,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                   <SortHeader label="Price" col="price" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium" />
                   <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Day</th>
                   <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Last rating</th>
+                  <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Last rating date</th>
                 </tr>
               </thead>
               <tbody>
@@ -448,10 +449,13 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                     </td>
                     <td className="px-3 py-2 hidden md:table-cell">
                       {lastRating.has(s.ticker) ? (
-                        <RatingBadge rating={lastRating.get(s.ticker)!} />
+                        <RatingBadge rating={lastRating.get(s.ticker)!.rating} />
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>
                       )}
+                    </td>
+                    <td className="px-3 py-2 text-xs font-mono tabular-nums text-muted-foreground whitespace-nowrap hidden md:table-cell">
+                      {lastRating.get(s.ticker)?.date ?? "—"}
                     </td>
                   </tr>
                 ))}
