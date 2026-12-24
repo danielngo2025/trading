@@ -49,6 +49,8 @@ The Portfolio Manager doesn't pick a rating. It forecasts bull, base and bear re
 
 σ is the stock's own 3-month volatility against the index, so expect mostly Holds. Bands live in `rating` and slot sizes in `simulation.rating_weights` in the config; Interactive Brokers orders use the same sizes. An unreadable forecast is saved as `UNKNOWN` and never traded.
 
+The Run tab ranks rated stocks by forecast, strongest first, leaving out forecasts more than 7 days older than the newest. The rank is relative: number 1 can still be forecast to trail the index, and it never affects position sizes.
+
 The Simulation page scores every rating against the index after 1 and 3 months. Ratings made before forecasts existed are averaged separately.
 
 ## Trading through Interactive Brokers
