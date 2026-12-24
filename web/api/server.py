@@ -5,6 +5,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from dotenv import load_dotenv
@@ -18,7 +19,7 @@ from tradingagents.simulation.runner import run_simulation
 from web.api import market, models, runner, schedule, store, watch
 from web.api.explain import thesis_factors
 from web.api.quality import data_warnings
-from web.api.universe import get_universe
+from web.api.universe import add_ticker, get_universe, remove_ticker
 
 load_dotenv()
 
@@ -34,6 +35,11 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="TradingAgents", lifespan=lifespan)
+
+
+class NewTicker(BaseModel):
+    symbol: str = Field(min_length=1, max_length=20)
+    market: Literal["CA", "US"]
 
 
 class RunTicker(BaseModel):
@@ -77,6 +83,23 @@ class WatchLevels(BaseModel):
 @app.get("/api/universe")
 def universe(refresh: bool = False):
     return get_universe(refresh=refresh)
+
+
+@app.post("/api/universe/tickers")
+def universe_add(body: NewTicker):
+    try:
+        return add_ticker(body.symbol, body.market)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"Could not look up {body.symbol}: {exc}")
+
+
+@app.delete("/api/universe/tickers/{ticker}")
+def universe_remove(ticker: str):
+    return remove_ticker(ticker)
 
 
 @app.get("/api/models")

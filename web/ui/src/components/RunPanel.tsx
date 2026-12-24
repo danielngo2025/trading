@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Loader2, Play, RefreshCw, Square } from "lucide-react";
-import { api, queryKeys, type Models, type Run, type Rating, type UniverseStock } from "../api";
+import { ArrowDown, ArrowUp, Loader2, Play, Plus, RefreshCw, Square, X } from "lucide-react";
+import { api, queryKeys, type Models, type Run, type Rating, type StockMarket, type UniverseStock } from "../api";
 import { TERMS } from "../glossary";
 import {
   BlockHeading,
@@ -140,6 +140,61 @@ function ModelPicker({ models, value, onChange }: { models: Models; value: Model
   );
 }
 
+function AddTicker({ onAdded }: { onAdded: (ticker: string) => void }) {
+  const qc = useQueryClient();
+  const [symbol, setSymbol] = useState("");
+  const [market, setMarket] = useState<StockMarket>("CA");
+  const add = useMutation({
+    mutationFn: () => api.addTicker(symbol.trim(), market),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.universe, data.universe);
+      setSymbol("");
+      onAdded(data.ticker);
+    },
+  });
+  return (
+    <div className="space-y-2">
+      <form
+        className="flex items-center gap-2 flex-wrap"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (symbol.trim() && !add.isPending) add.mutate();
+        }}
+      >
+        <select
+          aria-label="Market"
+          value={market}
+          onChange={(e) => setMarket(e.target.value as StockMarket)}
+          className={selectClass}
+        >
+          <option value="CA">Canada (TSX, TSXV)</option>
+          <option value="US">United States</option>
+        </select>
+        <input
+          aria-label="Ticker"
+          value={symbol}
+          onChange={(e) => setSymbol(e.target.value)}
+          placeholder={market === "CA" ? "e.g. WELL" : "e.g. AAPL"}
+          maxLength={20}
+          autoComplete="off"
+          spellCheck={false}
+          className={`${selectClass} w-32 font-mono uppercase placeholder:normal-case`}
+        />
+        <button type="submit" className={btnGhost} disabled={!symbol.trim() || add.isPending}>
+          {add.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
+          Add ticker
+        </button>
+        {add.data && !add.isPending && !add.error && (
+          <span role="status" className="text-xs text-muted-foreground">
+            {add.data.ticker} {add.data.added ? "added and selected" : "is already in the list; selected"}
+          </span>
+        )}
+      </form>
+      {add.error && <div role="alert"><Notice label="Error">{(add.error as Error).message}</Notice></div>}
+    </div>
+  );
+}
+
 function StageBar({ run, done, running }: { run: Run; done: number; running: boolean }) {
   return (
     <div className="flex gap-0.5">
@@ -272,6 +327,13 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
     mutationFn: () => api.universe(true),
     onSuccess: (data) => qc.setQueryData(queryKeys.universe, data),
   });
+  const remove = useMutation({
+    mutationFn: api.removeTicker,
+    onSuccess: (data, ticker) => {
+      qc.setQueryData(queryKeys.universe, data);
+      setSelected((prev) => new Set([...prev].filter((t) => t !== ticker)));
+    },
+  });
   const start = useMutation({
     mutationFn: () => {
       const stocks = universe.data?.stocks.filter((s) => selected.has(s.ticker)) ?? [];
@@ -335,6 +397,12 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
       return next;
     });
 
+  const onAdded = (ticker: string) => {
+    setSelected((prev) => new Set(prev).add(ticker));
+    setSector("all"); // a sector filter could hide the new row
+  };
+  const customCount = stocks.filter((s) => s.custom).length;
+
   const estimate = selected.size * MINUTES_PER_STOCK[quick ? "quick" : "full"];
   const alreadyDone = [...selected].filter((t) => lastDate.get(t) === tradeDate).length;
 
@@ -343,7 +411,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
       {activeRun && <ActiveRun run={activeRun} onSelect={onSelect} />}
 
       <div className="space-y-3">
-        <BlockHeading title={universe.data ? `${universe.data.name} · by ${SORT_LABEL[sort.key]}` : "Universe"}>
+        <BlockHeading title={universe.data ? `${universe.data.name}${customCount ? ` + ${customCount} added` : ""} · by ${SORT_LABEL[sort.key]}` : "Universe"}>
           <button className={btnGhost} onClick={() => refresh.mutate()} disabled={refresh.isPending}>
             <RefreshCw className={`h-3 w-3 ${refresh.isPending ? "animate-spin" : ""}`} />
             Refresh prices
@@ -369,6 +437,8 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
             Force re-run (ignore saved results)
           </label>
         </div>
+
+        <AddTicker onAdded={onAdded} />
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
@@ -420,6 +490,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
             {!force && alreadyDone > 0 && ` ${alreadyDone} already analysed for ${tradeDate} will be reused at no cost.`}
           </Notice>
         )}
+        {remove.error && <Notice label="Error">{(remove.error as Error).message}</Notice>}
         {start.error && <Notice label="Error">{(start.error as Error).message}</Notice>}
 
         {universe.isLoading ? (
@@ -458,11 +529,28 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                     </td>
                     <td className="px-3 py-2 text-xs font-mono tabular-nums text-muted-foreground">{s.rank}</td>
                     <td className="px-3 py-2">
-                      <div className="font-mono text-sm font-medium">{s.ticker}</div>
+                      <div className="flex items-center gap-1 font-mono text-sm font-medium">
+                        {s.ticker}
+                        {s.custom && (
+                          <button
+                            type="button"
+                            aria-label={`Remove ${s.ticker} from the list`}
+                            title="Remove from this list. Saved ratings are kept."
+                            disabled={remove.isPending}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              remove.mutate(s.ticker);
+                            }}
+                            className="p-1 text-muted-foreground hover:text-foreground"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
                       <div className="text-[11px] text-muted-foreground truncate max-w-[200px]">{s.company}</div>
                     </td>
                     <td className="px-3 py-2 text-[11px] text-muted-foreground hidden lg:table-cell">{s.sector}</td>
-                    <td className="px-3 py-2 text-xs font-mono tabular-nums hidden sm:table-cell">{marketCap(s.market_cap)}</td>
+                    <td className="px-3 py-2 text-xs font-mono tabular-nums hidden sm:table-cell">{marketCap(s.market_cap, s.currency)}</td>
                     <td className="px-3 py-2 text-xs font-mono tabular-nums">{price(s.price, s.currency)}</td>
                     <td className={`px-3 py-2 text-xs font-mono tabular-nums hidden sm:table-cell ${changeColor(s.change_pct)}`}>
                       {signed(s.change_pct)}
