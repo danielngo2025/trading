@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { WatchPanel } from "./Alerts";
 import { MarketPanel } from "./Charts";
+import { ScoreBox } from "./ScoreBox";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowLeft } from "lucide-react";
@@ -159,6 +160,10 @@ export function Detail({ ticker, onBack, onSelect }: {
           </div>
         ))}
       </div>
+
+      {data.forecast && data.score != null && (
+        <ScoreBox score={data.score} forecast={data.forecast} factors={data.factors ?? []} />
+      )}
 
       {data.timings && data.timings.length > 0 && <TimeBreakdown timings={data.timings} />}
 

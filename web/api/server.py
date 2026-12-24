@@ -13,8 +13,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from tradingagents.agents.utils.forecast import forecast_score
 from tradingagents.simulation.runner import run_simulation
 from web.api import market, models, runner, schedule, store, watch
+from web.api.explain import thesis_factors
 from web.api.quality import data_warnings
 from web.api.universe import get_universe
 
@@ -95,7 +97,9 @@ def analysis(ticker: str, date: str | None = None):
     found = store.get_analysis(ticker, date or dates[0])
     if not found:
         raise HTTPException(404, f"No analysis for {ticker} on {date}")
-    return {**found, "dates": dates, "warnings": data_warnings(found.get("reports") or {}, (found.get("quote") or {}).get("price"))}
+    reports = found.get("reports") or {}
+    return {**found, "dates": dates, "warnings": data_warnings(reports, (found.get("quote") or {}).get("price")),
+            "score": forecast_score(found.get("forecast")), "factors": thesis_factors(reports.get("final") or "")}
 
 
 @app.get("/api/market/{ticker}")
