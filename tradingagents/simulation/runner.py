@@ -7,8 +7,10 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
+from tradingagents.agents.utils.forecast import benchmark_for
 from tradingagents.default_config import DEFAULT_CONFIG
 from tradingagents.simulation.ledger import Rating, SimResult, simulate
+from tradingagents.simulation.scorecard import build_scorecard
 from tradingagents.simulation.stats import evaluate
 
 
@@ -19,9 +21,9 @@ def results_root(config: dict) -> Path:
 SOURCES = {"forward": ("web", "analyses"), "backtest": ("web", "backtest", "analyses")}
 
 
-def load_ratings(config: dict, start: str | None = None, end: str | None = None,
-                 source: str = "forward", include_contaminated: bool = False) -> list[Rating]:
-    """Ratings the web app saved: forward ones made at the time, or past-date backtest ones."""
+def load_analyses(config: dict, start: str | None = None, end: str | None = None,
+                  source: str = "forward", include_contaminated: bool = False) -> list[dict]:
+    """Analyses the web app saved: forward ones made at the time, or past-date backtest ones."""
     out = []
     for path in sorted(results_root(config).joinpath(*SOURCES[source]).glob("*/*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -30,8 +32,12 @@ def load_ratings(config: dict, start: str | None = None, end: str | None = None,
             continue
         if data.get("contaminated") and not include_contaminated:
             continue
-        out.append(Rating(data["ticker"], day, rating))
+        out.append({"ticker": data["ticker"], "trade_date": day, "rating": rating, "forecast": data.get("forecast")})
     return out
+
+
+def load_ratings(*args, **kwargs) -> list[Rating]:
+    return [Rating(a["ticker"], a["trade_date"], a["rating"]) for a in load_analyses(*args, **kwargs)]
 
 
 def fetch_prices(tickers: list[str], start: str, end: str | None = None) -> dict[str, pd.DataFrame]:
@@ -72,11 +78,13 @@ def _holdings(result: SimResult, prices: dict[str, pd.DataFrame], ratings: list[
 
 def run_simulation(config: dict | None = None, start: str | None = None, end: str | None = None,
                    n_trials: int = 1, prices: dict[str, pd.DataFrame] | None = None,
-                   source: str = "forward", include_contaminated: bool = False) -> dict:
+                   source: str = "forward", include_contaminated: bool = False,
+                   index_prices: dict[str, pd.DataFrame] | None = None) -> dict:
     config = config or DEFAULT_CONFIG
     sim = {**DEFAULT_CONFIG["simulation"], **config.get("simulation", {})}
     cash = float(sim["starting_cash"])
-    ratings = load_ratings(config, start, end, source, include_contaminated)
+    analyses = load_analyses(config, start, end, source, include_contaminated)
+    ratings = [Rating(a["ticker"], a["trade_date"], a["rating"]) for a in analyses]
     if not ratings:
         hint = ("Run `python -m web.api.backtest` first, or add --include-contaminated."
                 if source == "backtest" else "Run some analyses in the web app first.")
@@ -86,6 +94,7 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
     first = min(r.date for r in ratings)
     if prices is None:
         prices = fetch_prices(tickers, first, end)
+        index_prices = fetch_prices(sorted({benchmark_for(t) for t in tickers}), first, end)
     slots = sim["universe_size"] or len(tickers)
     strategy = simulate(ratings, prices, cash, sim["rating_weights"], sim["cost_bps"], slots)
 
@@ -109,6 +118,7 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
         "excess": evaluate(strategy.returns - benchmark.returns, n_trials) if benchmark else None,
         "positions": strategy.positions,
         "holdings": _holdings(strategy, prices, ratings),
+        "scorecard": build_scorecard(analyses, prices, index_prices or {}, benchmark_for),
         "cash": strategy.cash,
         "trades": strategy.trades,
         "pending": [r.__dict__ for r in strategy.pending],

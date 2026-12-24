@@ -45,11 +45,18 @@ DEFAULT_CONFIG = {
     # Last date the LLM may know market outcomes for; ratings on or before it are "contaminated".
     # None = unknown, so every past-date rating counts as contaminated.
     "knowledge_cutoff": None,
+    # Forecast excess return (vs the index) to rating; bands are multiples of the stock's own volatility
+    "rating": {
+        "horizon_days": 63,  # trading days, about 3 months
+        "hold_band": 0.25,  # Hold inside this many standard deviations of zero
+        "strong_band": 0.75,  # Buy or Sell beyond this many
+        "fallback_volatility_pct": 12.0,  # used when a stock has too little price history
+    },
     # Paper-money simulation that trades the saved ratings (`tradingagents simulate`)
     "simulation": {
         "starting_cash": 100_000.0,
         # Share of each ticker's slot (equity / number of tickers) to hold per rating
-        "rating_weights": {"BUY": 1.0, "OVERWEIGHT": 0.5, "HOLD": 0.25, "UNDERWEIGHT": 0.0, "SELL": 0.0},
+        "rating_weights": {"BUY": 1.0, "OVERWEIGHT": 0.75, "HOLD": 0.5, "UNDERWEIGHT": 0.25, "SELL": 0.0},
         "cost_bps": 10.0,  # per side, on traded value
         "universe_size": None,  # None = number of tickers that have ratings
     },

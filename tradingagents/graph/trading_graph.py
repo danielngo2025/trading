@@ -270,6 +270,7 @@ class TradingAgentsGraph:
             },
             "investment_plan": final_state["investment_plan"],
             "final_trade_decision": final_state["final_trade_decision"],
+            "forecast": final_state.get("forecast"),
         }
 
         # Save to file

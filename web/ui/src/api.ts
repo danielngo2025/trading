@@ -238,6 +238,20 @@ export interface EquityPoint {
   benchmark?: number;
 }
 
+export type ScoreHorizon = "1m" | "3m";
+
+export interface ScoreSummary {
+  scored: number;
+  waiting: number;
+  forecasts_scored: number;
+  rank_correlation: number | null;
+  by_rating: Partial<Record<Rating, { count: number; avg_excess_pct: number }>>;
+}
+
+export interface Scorecard {
+  summary: Record<"forecast" | "earlier", Record<ScoreHorizon, ScoreSummary>>;
+}
+
 export interface Simulation {
   error?: string;
   generated: string;
@@ -246,6 +260,7 @@ export interface Simulation {
   strategy: SimSide;
   benchmark: SimSide | null;
   excess: SimStats | null;
+  scorecard: Scorecard;
   holdings: SimHolding[];
   cash: number;
   trades: SimTrade[];
