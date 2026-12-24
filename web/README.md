@@ -47,7 +47,7 @@ The Portfolio Manager doesn't pick a rating. It forecasts bull, base and bear re
 | Underweight | -0.25σ to -0.75σ | 25% |
 | Sell | -0.75σ or worse | 0% |
 
-σ is the stock's own 3-month volatility against the index, so expect mostly Holds. Bands live in `rating` and slot sizes in `simulation.rating_weights` in the config; Interactive Brokers orders use the same sizes. An unreadable forecast is saved as `UNKNOWN` and never traded.
+σ is the stock's own 3-month volatility against the index, so expect mostly Holds. Bands live in `rating` and slot sizes in `simulation.rating_weights` in the config; Interactive Brokers orders use the same sizes. An unreadable forecast is saved as `UNKNOWN` and never traded. A stock whose price history stops more than 5 days before the trade date fails instead of being rated on old prices.
 
 Each stock also gets a score out of 100: the normal-curve position of its forecast divided by σ, so 50 is level with the index, Hold is about 40-60, Buy starts near 77 and Sell below 23. It is a restatement of the forecast, not a measured chance of beating the index. Each stock's page has a "Why this score" box with the three cases, the calculation and the factors the Portfolio Manager listed. The Run tab ranks rated stocks by score, highest first, leaving out forecasts more than 7 days older than the newest. The rank is relative: number 1 can still be forecast to trail the index, and it never affects position sizes.
 
