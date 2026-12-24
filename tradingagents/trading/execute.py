@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from tradingagents.simulation.fx import currency_for
 from tradingagents.simulation.runner import load_ratings, results_root
 from tradingagents.trading.broker import Broker
 from tradingagents.trading.orders import Order, halt_reason, latest_ratings, plan_orders
@@ -52,8 +53,13 @@ def trade_pass(broker: Broker, config: dict, account: str, submit: bool,
     if halted:
         return {"halted": halted, "orders": [], "notes": []}
 
+    fx_rates = {}
+    if any(currency_for(t) == "USD" for t in ratings):
+        rate = broker.usd_cad()
+        if rate:
+            fx_rates["USD"] = rate
     orders, notes = plan_orders(ratings, broker.positions(), broker.prices(sorted(ratings)), value,
-                                sim["rating_weights"], limits, sim.get("universe_size"))
+                                sim["rating_weights"], limits, sim.get("universe_size"), fx_rates)
     results = []
     for order in orders:
         status = "planned"
@@ -63,5 +69,5 @@ def trade_pass(broker: Broker, config: dict, account: str, submit: bool,
                 break
             status = broker.place(order) if approve(order) else "declined"
             _journal(config, {"at": time.time(), "account": account, "status": status, **order.__dict__})
-        results.append({**order.__dict__, "status": status})
+        results.append({**order.__dict__, "value": order.value, "status": status})
     return {"halted": None, "net_liquidation": value, "orders": results, "notes": notes}

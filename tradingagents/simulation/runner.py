@@ -9,6 +9,7 @@ import yfinance as yf
 
 from tradingagents.agents.utils.forecast import benchmark_for
 from tradingagents.default_config import DEFAULT_CONFIG
+from tradingagents.simulation.fx import USD_CAD, currency_for, to_cad
 from tradingagents.simulation.ledger import Rating, SimResult, simulate
 from tradingagents.simulation.scorecard import build_scorecard
 from tradingagents.simulation.stats import evaluate
@@ -79,7 +80,8 @@ def _holdings(result: SimResult, prices: dict[str, pd.DataFrame], ratings: list[
 def run_simulation(config: dict | None = None, start: str | None = None, end: str | None = None,
                    n_trials: int = 1, prices: dict[str, pd.DataFrame] | None = None,
                    source: str = "forward", include_contaminated: bool = False,
-                   index_prices: dict[str, pd.DataFrame] | None = None) -> dict:
+                   index_prices: dict[str, pd.DataFrame] | None = None,
+                   usd_cad: pd.DataFrame | None = None) -> dict:
     config = config or DEFAULT_CONFIG
     sim = {**DEFAULT_CONFIG["simulation"], **config.get("simulation", {})}
     cash = float(sim["starting_cash"])
@@ -95,6 +97,11 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
     if prices is None:
         prices = fetch_prices(tickers, first, end)
         index_prices = fetch_prices(sorted({benchmark_for(t) for t in tickers}), first, end)
+        if any(currency_for(t) == "USD" for t in prices):
+            week_before = (date.fromisoformat(first) - timedelta(days=7)).isoformat()
+            usd_cad = fetch_prices([USD_CAD], week_before, end).get(USD_CAD)
+    # The scorecard compares each stock with its own index, so it keeps the listed currency.
+    listed_prices, prices = prices, to_cad(prices, usd_cad)
     slots = sim["universe_size"] or len(tickers)
     strategy = simulate(ratings, prices, cash, sim["rating_weights"], sim["cost_bps"], slots)
 
@@ -118,7 +125,7 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
         "excess": evaluate(strategy.returns - benchmark.returns, n_trials) if benchmark else None,
         "positions": strategy.positions,
         "holdings": _holdings(strategy, prices, ratings),
-        "scorecard": build_scorecard(analyses, prices, index_prices or {}, benchmark_for),
+        "scorecard": build_scorecard(analyses, listed_prices, index_prices or {}, benchmark_for),
         "cash": strategy.cash,
         "trades": strategy.trades,
         "pending": [r.__dict__ for r in strategy.pending],

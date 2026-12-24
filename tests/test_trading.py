@@ -16,11 +16,12 @@ LIMITS = {"max_position_pct": 1.0, "max_order_value": 1e9, "daily_loss_limit_pct
 class FakeBroker:
     account = "DU123"
 
-    def __init__(self, value=10_000.0, start=10_000.0, positions=None, prices=None):
+    def __init__(self, value=10_000.0, start=10_000.0, positions=None, prices=None, rate=None):
         self.value, self.start = value, start
         self.held = positions or {}
         self.quotes = prices or {}
         self.placed = []
+        self.rate = rate
 
     def net_liquidation(self):
         return self.value
@@ -33,6 +34,9 @@ class FakeBroker:
 
     def prices(self, tickers):
         return {t: self.quotes[t] for t in tickers if t in self.quotes}
+
+    def usd_cad(self):
+        return self.rate
 
     def place(self, order):
         self.placed.append(order)
@@ -61,6 +65,22 @@ class PlanTests(unittest.TestCase):
                                 {"A.TO": 10.0, "B.TO": 10.0}, 1000, WEIGHTS, limits)
         self.assertEqual({o.side: o.limit_price for o in orders}, {"SELL": 9.9, "BUY": 10.1})
 
+    def test_us_stock_is_sized_and_capped_in_cad_with_a_usd_limit(self):
+        rated, prices = ratings(AAPL="BUY"), {"AAPL": 100.0}
+        order = plan_orders(rated, {}, prices, 1000, WEIGHTS, LIMITS, fx_rates={"USD": 1.4})[0][0]
+        self.assertEqual((order.quantity, order.limit_price, order.currency), (7, 100.0, "USD"))
+        self.assertAlmostEqual(order.value, 980.0)
+        capped = plan_orders(rated, {}, prices, 1000, WEIGHTS, LIMITS | {"max_order_value": 500.0}, fx_rates={"USD": 1.4})
+        self.assertEqual(capped[0][0].quantity, 3)
+
+    def test_us_stock_without_a_rate_is_skipped(self):
+        orders, notes = plan_orders(ratings(AAPL="BUY"), {}, {"AAPL": 100.0}, 1000, WEIGHTS, LIMITS)
+        self.assertEqual(orders, [])
+        self.assertIn("USD/CAD", notes[0])
+
+    def test_halts_without_an_account_value(self):
+        self.assertIn("no CAD account value", halt_reason(0, 0, LIMITS, False))
+
     def test_halts_on_kill_switch_or_daily_loss(self):
         self.assertIsNone(halt_reason(10_000, 9_900, LIMITS, False))
         self.assertIn("down", halt_reason(10_000, 9_800, LIMITS, False))
@@ -85,6 +105,15 @@ class ExecuteTests(unittest.TestCase):
         result = trade_pass(broker, self.config, "paper", submit=False, approve=lambda o: True)
         self.assertEqual(result["orders"][0]["status"], "planned")
         self.assertEqual(broker.placed, [])
+
+    def test_us_ratings_use_the_brokers_rate(self):
+        folder = Path(self.tmp.name) / "web" / "analyses" / "AAPL"
+        folder.mkdir()
+        (folder / "2026-12-11.json").write_text(json.dumps({"ticker": "AAPL", "trade_date": "2026-12-11", "rating": "BUY"}))
+        broker = FakeBroker(prices={"AAPL": 100.0}, rate=1.25)
+        order = trade_pass(broker, self.config, "paper", submit=False, approve=lambda o: True)["orders"][0]
+        self.assertEqual(order["quantity"], 8)  # 10% cap = 1,000 CAD = 800 USD
+        self.assertAlmostEqual(order["value"], 1002.0)  # at the 100.20 limit
 
     def test_submit_asks_and_journals_each_order(self):
         broker = FakeBroker(prices={"A.TO": 10.0})
