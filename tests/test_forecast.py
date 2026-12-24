@@ -7,6 +7,7 @@ import pandas as pd
 
 from tradingagents.agents.managers.portfolio_manager import create_portfolio_manager
 from tradingagents.agents.managers.research_manager import create_research_manager
+from tradingagents.agents.trader.trader import create_trader
 from tradingagents.agents.utils import forecast as fc
 from tradingagents.graph.signal_processing import SignalProcessor
 
@@ -99,8 +100,31 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(SignalProcessor(None).process_signal(out["final_trade_decision"]), "UNKNOWN")
 
     def test_research_manager_passes_on_the_computed_rating(self):
-        out = create_research_manager(FakeLLM(f"View\n{line()}"), NoMemory())(self.state)
+        out = create_research_manager(FakeLLM(*[f"View\n{line()}"] * 2), NoMemory())(self.state)
         self.assertTrue(out["investment_plan"].startswith("**Rating: HOLD**"))
+
+    def test_research_manager_averages_both_reading_orders(self):
+        class LastWordWins:
+            def invoke(self, prompt):
+                up = prompt.rindex("BULLCASE") > prompt.rindex("BEARCASE")
+                move = 6 if up else -2
+                return type("Reply", (), {"content": f"View\n{line(move, move, move)}"})()
+
+        self.state["investment_debate_state"] |= {"bull_history": "BULLCASE", "bear_history": "BEARCASE"}
+        plan = create_research_manager(LastWordWins(), NoMemory())(self.state)["investment_plan"]
+        self.assertIn("expected +2.0%", plan)
+        self.assertIn("Bull case read first (-2.0%)", plan)
+        self.assertIn("Bear case read first (+6.0%)", plan)
+
+    def test_averaged_scenarios_keep_the_expected_return(self):
+        merged = fc._average([fc.parse_forecast(line(p=(20, 50, 30)))[0], fc.parse_forecast(line(20, 5, -5, (41, 40, 20)))[0]])
+        self.assertAlmostEqual(sum(v["p"] for v in merged.values()), 100, places=1)
+        self.assertAlmostEqual(fc._expected(merged), (-1 + (820 + 200 - 100) / 101) / 2, places=1)
+
+    def test_trader_cannot_change_the_rating(self):
+        self.state["investment_plan"] = "**Rating: HOLD** — expected -3.5%"
+        out = create_trader(FakeLLM("I would trim."), NoMemory())(self.state)
+        self.assertTrue(out["trader_investment_plan"].endswith("FINAL TRANSACTION PROPOSAL: **HOLD**"))
 
     def test_older_decisions_still_use_extraction(self):
         self.assertEqual(SignalProcessor(FakeLLM("SELL")).process_signal("## Rating: Sell"), "SELL")

@@ -6,7 +6,6 @@ from tradingagents.agents.utils.forecast import forecast_and_rate, forecast_prom
 def create_research_manager(llm, memory):
     def research_manager_node(state) -> dict:
         instrument_context = build_instrument_context(state["company_of_interest"])
-        history = state["investment_debate_state"].get("history", "")
         market_research_report = state["market_report"]
         sentiment_report = state["sentiment_report"]
         news_report = state["news_report"]
@@ -21,7 +20,8 @@ def create_research_manager(llm, memory):
         for i, rec in enumerate(past_memories, 1):
             past_memory_str += rec["recommendation"] + "\n\n"
 
-        prompt = f"""As the portfolio manager and debate facilitator, your role is to critically evaluate this round of debate and forecast how the stock will do.
+        def prompt_for(debate: str) -> str:
+            return f"""As the portfolio manager and debate facilitator, your role is to critically evaluate this round of debate and forecast how the stock will do.
 
 Summarize the key points from both sides concisely, focusing on the most compelling evidence or reasoning. Weigh arguments by how much they matter to value, not by how many there are: one decisive point can outweigh several minor ones. A risk is only bearish if it is not already in the price, so check it against the valuation.
 
@@ -41,9 +41,14 @@ Here are your past reflections on mistakes:
 {instrument_context}
 
 Here is the debate:
-Debate History:
-{history}"""
-        plan, _ = forecast_and_rate(llm, prompt, state["company_of_interest"], state["trade_date"])
+{debate}"""
+
+        bull, bear = (investment_debate_state.get(k, "").strip() for k in ("bull_history", "bear_history"))
+        plan, _ = forecast_and_rate(llm, {
+            # Single forecasts vary by a few points; averaging both orders steadies them and cancels any order effect.
+            "Bull case read first": prompt_for(f"{bull}\n\n{bear}"),
+            "Bear case read first": prompt_for(f"{bear}\n\n{bull}"),
+        }, state["company_of_interest"], state["trade_date"])
 
         new_investment_debate_state = {
             "judge_decision": plan,
