@@ -31,13 +31,13 @@ interface ModelChoice {
 
 const MODEL_KEY = "ta.modelChoice";
 
-type SortKey = "market_cap" | "price" | "sector" | "forecast_rank";
-type StockRow = UniverseStock & { forecast_rank: number | null; forecast_pct: number | null };
+type SortKey = "market_cap" | "price" | "sector" | "score" | "forecast_rank";
+type StockRow = UniverseStock & { score: number | null; forecast_rank: number | null; forecast_pct: number | null };
 interface Sort {
   key: SortKey;
   desc: boolean;
 }
-const SORT_LABEL: Record<SortKey, string> = { market_cap: "market cap", price: "price", sector: "sector", forecast_rank: "forecast rank" };
+const SORT_LABEL: Record<SortKey, string> = { market_cap: "market cap", price: "price", sector: "sector", score: "score", forecast_rank: "rank" };
 // Columns that read naturally from the smallest value.
 const ASCENDING_FIRST: SortKey[] = ["sector", "forecast_rank"];
 
@@ -293,11 +293,12 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
   });
 
   const lastRating = useMemo(() => {
-    const map = new Map<string, { rating: Rating; date: string; rank: number | null; pct: number | null }>();
+    const map = new Map<string, { rating: Rating; date: string; score: number | null; rank: number | null; pct: number | null }>();
     analyses.data?.analyses.forEach((a) =>
       map.set(a.ticker, {
         rating: a.rating,
         date: a.trade_date,
+        score: a.score ?? null,
         rank: a.forecast_rank ?? null,
         pct: a.forecast?.expected_pct ?? null,
       }),
@@ -318,7 +319,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
       .filter((s) => sector === "all" || s.sector === sector)
       .map((s) => {
         const last = lastRating.get(s.ticker);
-        return { ...s, forecast_rank: last?.rank ?? null, forecast_pct: last?.pct ?? null };
+        return { ...s, score: last?.score ?? null, forecast_rank: last?.rank ?? null, forecast_pct: last?.pct ?? null };
       });
     return sortStocks(rows, sort);
   }, [stocks, sector, sort, lastRating]);
@@ -439,7 +440,8 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                   <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Day</th>
                   <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Last rating</th>
                   <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Last rating date</th>
-                  <SortHeader label="Forecast rank" col="forecast_rank" sort={sort} onSort={onSort} title={TERMS.forecastRank} className="px-3 py-2 text-left font-medium hidden md:table-cell" />
+                  <SortHeader label="Score" col="score" sort={sort} onSort={onSort} title={TERMS.score} className="px-3 py-2 text-left font-medium hidden md:table-cell" />
+                  <SortHeader label="Rank" col="forecast_rank" sort={sort} onSort={onSort} title={TERMS.forecastRank} className="px-3 py-2 text-left font-medium hidden md:table-cell" />
                 </tr>
               </thead>
               <tbody>
@@ -476,14 +478,17 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                       {lastRating.get(s.ticker)?.date ?? "—"}
                     </td>
                     <td className="px-3 py-2 text-xs font-mono tabular-nums whitespace-nowrap hidden md:table-cell">
-                      {s.forecast_rank == null ? (
+                      {s.score == null ? (
                         <span className="text-muted-foreground">—</span>
                       ) : (
                         <>
-                          {s.forecast_rank}
+                          {Math.round(s.score)}
                           <span className="ml-2 text-muted-foreground">{signed(s.forecast_pct)}</span>
                         </>
                       )}
+                    </td>
+                    <td className="px-3 py-2 text-xs font-mono tabular-nums text-muted-foreground hidden md:table-cell">
+                      {s.forecast_rank ?? "—"}
                     </td>
                   </tr>
                 ))}

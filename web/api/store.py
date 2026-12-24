@@ -5,6 +5,7 @@ import threading
 from datetime import date
 from pathlib import Path
 
+from tradingagents.agents.utils.forecast import forecast_score
 from tradingagents.default_config import DEFAULT_CONFIG
 from web.api.quality import data_warnings
 
@@ -60,11 +61,15 @@ def analysis_dates(ticker: str, backtest: bool = False) -> list[str]:
 RANK_WINDOW_DAYS = 7
 
 
-def _add_forecast_ranks(summaries: list[dict]) -> None:
-    pct = {s["ticker"]: (s.get("forecast") or {}).get("expected_pct") for s in summaries}
-    dates = {s["ticker"]: date.fromisoformat(s["trade_date"]) for s in summaries if pct[s["ticker"]] is not None}
-    newest = max(dates.values(), default=None)
-    current = {t: pct[t] for t, d in dates.items() if (newest - d).days <= RANK_WINDOW_DAYS}
+def _add_scores(summaries: list[dict]) -> None:
+    dates = []
+    for s in summaries:
+        s["score"] = forecast_score(s.get("forecast"))
+        if s["score"] is not None:
+            dates.append(date.fromisoformat(s["trade_date"]))
+    newest = max(dates, default=None)
+    current = {s["ticker"]: s["score"] for s in summaries if s["score"] is not None
+               and (newest - date.fromisoformat(s["trade_date"])).days <= RANK_WINDOW_DAYS}
     for s in summaries:
         mine = current.get(s["ticker"])
         s["forecast_rank"] = None if mine is None else 1 + sum(v > mine for v in current.values())
@@ -88,7 +93,7 @@ def latest_analyses() -> list[dict]:
                 for d in dates[:6]
             ]
             out.append(summary)
-    _add_forecast_ranks(out)
+    _add_scores(out)
     return out
 
 
