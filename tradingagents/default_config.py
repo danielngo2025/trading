@@ -42,6 +42,7 @@ DEFAULT_CONFIG = {
     },
     # Past-date runs: blocks today's fundamentals snapshot; set by the backtest command
     "backtest_mode": False,
+    "backtest_date": None,  # no data after this date reaches the agents in backtest mode
     # Last date the LLM may know market outcomes for; ratings on or before it are "contaminated".
     # None = unknown, so every past-date rating counts as contaminated.
     "knowledge_cutoff": None,

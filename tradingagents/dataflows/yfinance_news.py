@@ -4,6 +4,7 @@ import yfinance as yf
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
 
+from .config import get_config
 from .stockstats_utils import yf_retry, cached_fetch
 
 
@@ -79,6 +80,8 @@ def get_news_yfinance(
                     pub_date_naive = data["pub_date"].replace(tzinfo=None)
                     if not (start_dt <= pub_date_naive <= end_dt + relativedelta(days=1)):
                         continue
+                elif get_config().get("backtest_mode"):
+                    continue  # undated, so it may be from after the backtest date
 
                 news_str += f"### {data['title']} (source: {data['publisher']})\n"
                 if data["summary"]:
