@@ -5,6 +5,7 @@ import { api, queryKeys, type AnalysisSummary, type Rating } from "../api";
 import {
   EmptyState,
   Notice,
+  RATING_ORDER,
   RatingBadge,
   RatingTrail,
   SectorSelect,
@@ -34,18 +35,18 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "SELL", label: "Sell" },
 ];
 
-const RATING_ORDER: Record<Rating, number> = { BUY: 0, OVERWEIGHT: 1, HOLD: 2, UNDERWEIGHT: 3, SELL: 4, UNKNOWN: 5 };
-
-type SortKey = "sector" | "rating" | "score" | "price" | "trade_date";
+type SortKey = "ticker" | "sector" | "rating" | "score" | "price" | "change_pct" | "trade_date";
 type ScreenRow = AnalysisSummary & { sector: string };
 // Columns that read naturally from the smallest value; for ratings that is Buy.
-const ASCENDING_FIRST: SortKey[] = ["sector", "rating"];
+const ASCENDING_FIRST: SortKey[] = ["ticker", "sector", "rating"];
 
 const SORT_VALUE: Record<SortKey, (a: ScreenRow) => string | number | null | undefined> = {
+  ticker: (a) => a.ticker,
   sector: (a) => a.sector,
   rating: (a) => RATING_ORDER[a.rating],
   score: (a) => a.score,
   price: (a) => a.quote.price,
+  change_pct: (a) => a.quote.change_pct,
   trade_date: (a) => a.trade_date,
 };
 
@@ -159,13 +160,13 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-accent/20 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
-              <th className="px-3 py-2 text-left font-medium">Ticker</th>
+              <SortHeader label="Ticker" col="ticker" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium" />
               <SortHeader label="Sector" col="sector" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden lg:table-cell" />
               <SortHeader label="Rating" col="rating" sort={sort} onSort={onSort} help={RATING_SCALE} className="px-3 py-2 text-left font-medium" />
               <SortHeader label="Score" col="score" sort={sort} onSort={onSort} help={TERMS.score} className="px-3 py-2 text-left font-medium" />
               <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Trend</th>
               <SortHeader label="Price" col="price" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden sm:table-cell" />
-              <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Day</th>
+              <SortHeader label="Day" col="change_pct" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden sm:table-cell" />
               <SortHeader label="As of" col="trade_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium" />
               <th className="px-3 py-2 text-left font-medium hidden lg:table-cell">Took</th>
               <th className="px-3 py-2 text-left font-medium hidden xl:table-cell">Model</th>
