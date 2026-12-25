@@ -309,6 +309,73 @@ export interface Schedule {
   last_run_id?: string;
 }
 
+export interface PaperPosition {
+  ticker: string;
+  company: string | null;
+  shares: number;
+  // Not already waiting to be sold.
+  available: number;
+  avg_cost: number;
+  price: number;
+  value: number;
+  pnl: number;
+  pnl_pct: number;
+  dividends: number;
+  bought_rating: Rating | null;
+  bought_on: string;
+}
+
+export interface PaperPending {
+  id: string;
+  ticker: string;
+  side: "BUY" | "SELL";
+  amount: number | null;
+  shares: number | null;
+}
+
+export interface PaperTrade {
+  id: string;
+  date: string;
+  ticker: string;
+  side: "BUY" | "SELL";
+  shares: number;
+  price: number;
+  cost: number;
+  gain: number | null;
+  rating?: Rating | null;
+}
+
+export interface PaperPoint {
+  date: string;
+  account: number;
+  index: number;
+}
+
+// All money is CAD.
+export interface PaperAccount {
+  starting_cash: number;
+  cost_bps: number;
+  equity: number;
+  pnl: number;
+  index_pnl: number;
+  cash: number;
+  reserved: number;
+  available_cash: number;
+  realized: number;
+  dividends: number;
+  costs: number;
+  positions: PaperPosition[];
+  pending: PaperPending[];
+  trades: PaperTrade[];
+  skipped: { id: string; ticker: string; side: string; date: string; reason: string }[];
+  curve: PaperPoint[];
+  as_of: string | null;
+  // Profit fields stay null until the month is up.
+  review: { started: string; due: string; pnl: number | null; index_pnl: number | null } | null;
+}
+
+export type PaperOrder = { ticker: string } & ({ side: "BUY"; amount: number } | { side: "SELL"; shares: number });
+
 const put = (body: unknown) => ({ method: "PUT", body: JSON.stringify(body) });
 
 export const api = {
@@ -348,6 +415,12 @@ export const api = {
   watchCheck: () => request<{ ok: boolean }>("/api/watch/check", { method: "POST" }),
   simulation: (source: SimSource, includeContaminated: boolean, refresh = false) =>
     request<Simulation>(`/api/simulation?source=${source}&include_contaminated=${includeContaminated}${refresh ? "&refresh=true" : ""}`),
+  paper: (refresh = false) => request<PaperAccount>(`/api/paper${refresh ? "?refresh=true" : ""}`),
+  paperOrders: (orders: PaperOrder[]) =>
+    request<PaperAccount>("/api/paper/orders", { method: "POST", body: JSON.stringify({ orders }) }),
+  paperCancel: (id: string) => request<PaperAccount>(`/api/paper/orders/${id}`, { method: "DELETE" }),
+  paperReset: (starting_cash: number) =>
+    request<PaperAccount>("/api/paper/reset", { method: "POST", body: JSON.stringify({ starting_cash }) }),
   schedule: () => request<Schedule>("/api/schedule"),
   scheduleSettings: (body: Partial<ScheduleSettings>) => request<Schedule>("/api/schedule/settings", put(body)),
   scheduleRun: () => request<Run>("/api/schedule/run", { method: "POST" }),
@@ -362,5 +435,6 @@ export const queryKeys = {
   models: ["models"] as const,
   watch: ["watch"] as const,
   simulation: (source: SimSource, includeContaminated: boolean) => ["simulation", source, includeContaminated] as const,
+  paper: ["paper"] as const,
   schedule: ["schedule"] as const,
 };

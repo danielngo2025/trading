@@ -38,6 +38,15 @@ Slots are split between the stocks rated so far, and every holding is resized wh
 
 Backtest mode hides the live fundamentals snapshot, global news and insider trades, cuts prices, indicators and stock news off at the rated date, and shows financial statements only 60 days (quarterly) or 90 days (annual) after the period ends, since they are published later. Each run is priced at that day's close. yfinance news only reaches back a few weeks, and without `--knowledge-cutoff` every past date counts as contaminated (the model may know what happened).
 
+## Paper trading your own picks
+
+The Paper trading tab is a pretend account where you choose the trades: tick rated stocks, set the Canadian dollars per stock, and buy; sell any time. It starts with $100,000 and has its own settings, separate from the Simulation page, which trades every rating by itself.
+
+- With a quote under 30 minutes old in market hours, an order fills at that price. Otherwise it waits for the next open and can be cancelled until then.
+- Buys are whole shares. Each trade pays `simulation.cost_bps`, dividends go to cash, splits are handled, and US stocks are converted to Canadian dollars.
+- "Index instead" puts the same money into XIU or SPY at the same moments. The 1-month result is fixed one month after the first trade.
+- Orders live in `results/web/paper.json`; starting over moves them to `results/web/paper_archive/`.
+
 ## How ratings are made
 
 The Research Manager reads the bull/bear debate in both orders and averages the two forecasts, because a single forecast can move by a few points between runs. The Trader plans around the resulting rating but can't change it.

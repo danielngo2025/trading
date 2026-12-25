@@ -20,7 +20,7 @@ const SERIES: Series<EquityPoint>[] = [
   { key: "benchmark", label: "Buy & hold all", className: "stroke-chart-1", dashed: true },
 ];
 
-function Stat({ label, help, value, sub, tone }: { label: string; help: string; value: string; sub?: string; tone?: string }) {
+export function Stat({ label, help, value, sub, tone }: { label: string; help: string; value: string; sub?: string; tone?: string }) {
   return (
     <div className="border border-border px-3 py-2">
       <div className="inline-flex items-center text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
@@ -32,25 +32,28 @@ function Stat({ label, help, value, sub, tone }: { label: string; help: string; 
   );
 }
 
-function EquityChart({ points, start }: { points: EquityPoint[]; start: number }) {
+export function EquityChart<P extends { date: string }>({ points, start, series }: { points: P[]; start: number; series: Series<P>[] }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
-  const shown = points[hover ?? points.length - 1];
+  const shown = points[hover ?? points.length - 1] ?? points[points.length - 1];
+  const domain = domainOf(points, series.map((s) => s.key));
+  // Early on the curve moves by less than $1k, where whole thousands would all read the same.
+  const digits = domain[1] - domain[0] < 1_000 ? 2 : domain[1] - domain[0] < 10_000 ? 1 : 0;
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-3 flex-wrap">
-        <Legend series={SERIES} />
+        <Legend series={series} />
         <div className="flex-1" />
         <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
-          {shown.date} · strategy {money(shown.strategy)}
-          {shown.benchmark != null && ` · buy & hold ${money(shown.benchmark)}`}
+          {shown.date}
+          {series.map((s) => shown[s.key] != null && ` · ${s.label} ${money(shown[s.key] as number)}`)}
         </span>
       </div>
       <div ref={ref}>
         {width > 0 && (
-          <Panel points={points} width={width} height={220} series={SERIES}
-            domain={domainOf(points, ["strategy", "benchmark"])} guides={[start]}
-            hover={hover} onHover={setHover} format={(v) => `${Math.round(v / 1000)}k`} showDates />
+          <Panel points={points} width={width} height={220} series={series}
+            domain={domain} guides={[start]}
+            hover={hover} onHover={setHover} format={(v) => `${(v / 1000).toFixed(digits)}k`} showDates />
         )}
       </div>
       <p className="text-[11px] text-muted-foreground">Grey dashed line: starting cash ({money(start)}).</p>
@@ -298,7 +301,7 @@ export function Simulation() {
           </Notice>
           <Summary sim={data} />
           {data.equity_curve.length > 1
-            ? <EquityChart points={data.equity_curve} start={data.settings.starting_cash} />
+            ? <EquityChart points={data.equity_curve} start={data.settings.starting_cash} series={SERIES} />
             : <p className="text-xs text-muted-foreground">The curve starts after the first fill.</p>}
 
           <Verdict title="Does it beat buy-and-hold?" help={TERMS.verdict} stats={verdict} />
