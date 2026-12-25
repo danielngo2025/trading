@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Info, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Info, type LucideIcon } from "lucide-react";
 import type { ItemStatus, Rating } from "../api";
 import { RATING_HELP } from "../glossary";
 
@@ -157,6 +157,78 @@ export function tokens(t: { input: number; output: number } | undefined | null):
 export function cost(usd: number | undefined | null): string {
   if (usd == null) return "";
   return usd < 0.01 && usd > 0 ? " · <$0.01" : ` · $${usd.toFixed(2)}`;
+}
+
+export interface Sort<K extends string> {
+  key: K;
+  desc: boolean;
+}
+
+/** Same column flips direction; a new one starts biggest-first unless it reads better the other way. */
+export function nextSort<K extends string>(prev: Sort<K>, key: K, ascendingFirst: K[]): Sort<K> {
+  return prev.key === key ? { key, desc: !prev.desc } : { key, desc: !ascendingFirst.includes(key) };
+}
+
+/** Missing values always sink to the bottom, whichever the direction. */
+export function sortRows<T>(
+  rows: T[],
+  value: (row: T) => string | number | null | undefined,
+  desc: boolean,
+  tieBreak: (a: T, b: T) => number,
+): T[] {
+  return [...rows].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    const noX = x == null || x === "";
+    const noY = y == null || y === "";
+    if (noX || noY) return Number(noX) - Number(noY) || tieBreak(a, b);
+    const cmp = typeof x === "string" ? x.localeCompare(y as string) : x - (y as number);
+    return (desc ? -cmp : cmp) || tieBreak(a, b);
+  });
+}
+
+export function SortHeader<K extends string>({ label, col, sort, onSort, className, title, help }: {
+  label: string;
+  col: K;
+  sort: Sort<K>;
+  onSort: (key: K) => void;
+  className: string;
+  title?: string;
+  help?: string;
+}) {
+  const active = sort.key === col;
+  const Arrow = sort.desc ? ArrowDown : ArrowUp;
+  return (
+    <th className={className} title={title} aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"}>
+      <span className="inline-flex items-center">
+        <button
+          type="button"
+          onClick={() => onSort(col)}
+          className={`inline-flex items-center gap-1 uppercase tracking-widest hover:text-foreground ${active ? "text-foreground" : ""}`}
+        >
+          {label}
+          {active && <Arrow className="h-3 w-3" />}
+        </button>
+        {help && <InfoTip text={help} />}
+      </span>
+    </th>
+  );
+}
+
+export function SectorSelect({ sectors, value, onChange }: { sectors: string[]; value: string; onChange: (sector: string) => void }) {
+  return (
+    <select
+      aria-label="Sector"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-8 px-2 text-xs border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+    >
+      <option value="all">All sectors</option>
+      {sectors.map((s) => (
+        <option key={s} value={s}>{s}</option>
+      ))}
+    </select>
+  );
 }
 
 export function BlockHeading({ title, help, children }: { title: string; help?: string; children?: React.ReactNode }) {

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Loader2, Play, Plus, RefreshCw, Square, X } from "lucide-react";
-import { api, queryKeys, type Models, type Run, type Rating, type StockMarket, type UniverseStock } from "../api";
+import { Loader2, Play, Plus, RefreshCw, Square, X } from "lucide-react";
+import { api, queryKeys, type Models, type Run, type Rating, type StockMarket } from "../api";
 import { TERMS } from "../glossary";
 import {
   BlockHeading,
   Notice,
   RatingBadge,
+  SectorSelect,
   Skeleton,
+  SortHeader,
   StatusBadge,
   btnGhost,
   btnPrimary,
@@ -15,9 +17,12 @@ import {
   cost,
   duration,
   marketCap,
+  nextSort,
   price,
   signed,
+  sortRows,
   tokens,
+  type Sort,
 } from "./shared";
 
 // Rough per-stock wall time; the agents make ~15–25 sequential LLM calls.
@@ -32,50 +37,9 @@ interface ModelChoice {
 const MODEL_KEY = "ta.modelChoice";
 
 type SortKey = "market_cap" | "price" | "sector" | "score" | "forecast_rank";
-type StockRow = UniverseStock & { score: number | null; forecast_rank: number | null; forecast_pct: number | null };
-interface Sort {
-  key: SortKey;
-  desc: boolean;
-}
 const SORT_LABEL: Record<SortKey, string> = { market_cap: "market cap", price: "price", sector: "sector", score: "score", forecast_rank: "rank" };
 // Columns that read naturally from the smallest value.
 const ASCENDING_FIRST: SortKey[] = ["sector", "forecast_rank"];
-
-// Missing values always sink to the bottom, whichever the direction.
-function sortStocks(stocks: StockRow[], { key, desc }: Sort) {
-  return [...stocks].sort((a, b) => {
-    const x = a[key];
-    const y = b[key];
-    if (x == null || x === "") return y == null || y === "" ? 0 : 1;
-    if (y == null || y === "") return -1;
-    const cmp = typeof x === "string" ? x.localeCompare(y as string) : x - (y as number);
-    return (desc ? -cmp : cmp) || a.rank - b.rank;
-  });
-}
-
-function SortHeader({ label, col, sort, onSort, className, title }: {
-  label: string;
-  col: SortKey;
-  sort: Sort;
-  onSort: (key: SortKey) => void;
-  className: string;
-  title?: string;
-}) {
-  const active = sort.key === col;
-  const Arrow = sort.desc ? ArrowDown : ArrowUp;
-  return (
-    <th className={className} title={title} aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"}>
-      <button
-        type="button"
-        onClick={() => onSort(col)}
-        className={`inline-flex items-center gap-1 uppercase tracking-widest hover:text-foreground ${active ? "text-foreground" : ""}`}
-      >
-        {label}
-        {active && <Arrow className="h-3 w-3" />}
-      </button>
-    </th>
-  );
-}
 
 function loadChoice(): ModelChoice | null {
   try {
@@ -301,7 +265,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
   const qc = useQueryClient();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sector, setSector] = useState("all");
-  const [sort, setSort] = useState<Sort>({ key: "market_cap", desc: true });
+  const [sort, setSort] = useState<Sort<SortKey>>({ key: "market_cap", desc: true });
   const [tradeDate, setTradeDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [quick, setQuick] = useState(false);
   const [force, setForce] = useState(false);
@@ -383,11 +347,9 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
         const last = lastRating.get(s.ticker);
         return { ...s, score: last?.score ?? null, forecast_rank: last?.rank ?? null, forecast_pct: last?.pct ?? null };
       });
-    return sortStocks(rows, sort);
+    return sortRows(rows, (s) => s[sort.key], sort.desc, (a, b) => a.rank - b.rank);
   }, [stocks, sector, sort, lastRating]);
-  // Same column flips direction; a new one starts biggest-first unless it reads better the other way.
-  const onSort = (key: SortKey) =>
-    setSort((prev) => (prev.key === key ? { key, desc: !prev.desc } : { key, desc: !ASCENDING_FIRST.includes(key) }));
+  const onSort = (key: SortKey) => setSort((prev) => nextSort(prev, key, ASCENDING_FIRST));
   const busy = activeRun != null && (activeRun.status === "queued" || activeRun.status === "running");
 
   const toggle = (ticker: string) =>
@@ -451,16 +413,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
           <button className={btnGhost} onClick={() => setSelected(new Set())} disabled={selected.size === 0}>
             Clear
           </button>
-          <select
-            value={sector}
-            onChange={(e) => setSector(e.target.value)}
-            className="h-8 px-2 text-xs border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
-          >
-            <option value="all">All sectors</option>
-            {sectors.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
+          <SectorSelect sectors={sectors} value={sector} onChange={setSector} />
           <div className="flex-1" />
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
             As of
