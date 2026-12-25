@@ -56,7 +56,7 @@ class RateTests(unittest.TestCase):
         with patch(LOAD, side_effect=RuntimeError("offline")):
             cut = fc.rating_cutoffs("NEW.TO", "2026-12-17")
         self.assertTrue(cut["volatility_estimated"])
-        self.assertEqual((cut["hold_pct"], cut["strong_pct"]), (3.0, 9.0))
+        self.assertEqual((cut["hold_pct"], cut["strong_pct"]), (1.8, 3.6))
 
 
 class ParseTests(unittest.TestCase):
@@ -73,9 +73,10 @@ class ParseTests(unittest.TestCase):
 
 class ManagerTests(unittest.TestCase):
     def setUp(self):
-        patcher = patch(LOAD, side_effect=RuntimeError("offline"))
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.center = patch.object(fc, "recent_center", return_value=0.0)
+        for patcher in (patch(LOAD, side_effect=RuntimeError("offline")), self.center):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         risk = dict.fromkeys(("history", "aggressive_history", "conservative_history", "neutral_history",
                               "current_aggressive_response", "current_conservative_response",
                               "current_neutral_response"), "") | {"count": 3}
@@ -91,6 +92,12 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(out["forecast"]["expected_pct"], 11.0)
         # No LLM: a computed rating must never go back through extraction.
         self.assertEqual(SignalProcessor(None).process_signal(out["final_trade_decision"]), "BUY")
+
+    def test_rating_and_report_use_the_gap_to_the_average(self):
+        with patch.object(fc, "recent_center", return_value=-2.5):
+            out = create_portfolio_manager(FakeLLM(f"View\n{line()}"), NoMemory())(self.state)
+        self.assertEqual((out["forecast"]["rating"], out["forecast"]["expected_pct"]), ("OVERWEIGHT", 0.0))
+        self.assertIn("recent average forecast (-2.5%)", out["final_trade_decision"])
 
     def test_retries_once_then_reports_unknown(self):
         out = create_portfolio_manager(FakeLLM("oops", f"View\n{line()}"), NoMemory())(self.state)

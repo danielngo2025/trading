@@ -5,7 +5,7 @@ import threading
 from datetime import date
 from pathlib import Path
 
-from tradingagents.agents.utils.forecast import forecast_score
+from tradingagents.agents.utils.forecast import RECENT_DAYS, forecast_score, recenter, recent_center, replace_header
 from tradingagents.default_config import DEFAULT_CONFIG
 from web.api.quality import data_warnings
 
@@ -57,8 +57,20 @@ def analysis_dates(ticker: str, backtest: bool = False) -> list[str]:
     return sorted((p.stem for p in folder.glob("*.json")), reverse=True)
 
 
-# One weekly re-rate cycle; forecasts further apart than this aren't comparable.
-RANK_WINDOW_DAYS = 7
+def rerate(trade_date: str, backtest: bool = False) -> dict[str, str]:
+    """Rate every forecast made for `trade_date` against one shared average; returns the rating per ticker."""
+    center, out = recent_center(_analyses(backtest), trade_date), {}
+    for path in _analyses(backtest).glob(f"*/{trade_date}.json"):
+        analysis = _read(path)
+        if (analysis.get("forecast") or {}).get("expected_pct") is None:
+            continue
+        forecast = analysis["forecast"] = recenter(analysis["forecast"], center)
+        analysis["rating"] = out[analysis["ticker"]] = forecast["rating"]
+        reports = analysis.get("reports") or {}
+        if reports.get("final"):
+            reports["final"] = replace_header(reports["final"], forecast)
+        save_analysis(analysis)
+    return out
 
 
 def _add_scores(summaries: list[dict]) -> None:
@@ -69,7 +81,7 @@ def _add_scores(summaries: list[dict]) -> None:
             dates.append(date.fromisoformat(s["trade_date"]))
     newest = max(dates, default=None)
     current = {s["ticker"]: s["score"] for s in summaries if s["score"] is not None
-               and (newest - date.fromisoformat(s["trade_date"])).days <= RANK_WINDOW_DAYS}
+               and (newest - date.fromisoformat(s["trade_date"])).days <= RECENT_DAYS}
     for s in summaries:
         mine = current.get(s["ticker"])
         s["forecast_rank"] = None if mine is None else 1 + sum(v > mine for v in current.values())

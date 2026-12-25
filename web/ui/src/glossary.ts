@@ -1,11 +1,11 @@
 import type { Rating } from "./api";
 
 export const RATING_HELP: Record<Rating, string> = {
-  BUY: "Strongest positive call: forecast to beat the index by a lot for a stock this volatile. The paper portfolio holds the full slot for this stock.",
-  OVERWEIGHT: "Mildly positive: forecast to beat the index by a modest amount. The paper portfolio holds 75% of the slot.",
-  HOLD: "Neutral: forecast to do about as well as the index. The paper portfolio holds half the slot.",
-  UNDERWEIGHT: "Mildly negative: forecast to trail the index by a modest amount. The paper portfolio holds a quarter of the slot.",
-  SELL: "Strongest negative call: forecast to trail the index by a lot. Get out, or don't buy. The paper portfolio sells it (0%).",
+  BUY: "Strongest positive call: forecast to do much better than your average rated stock, allowing for how much this one moves. The paper portfolio holds the full slot for this stock.",
+  OVERWEIGHT: "Mildly positive: forecast to do somewhat better than your average rated stock. The paper portfolio holds 75% of the slot.",
+  HOLD: "Neutral: forecast to do about as well as your average rated stock. The paper portfolio holds half the slot.",
+  UNDERWEIGHT: "Mildly negative: forecast to do somewhat worse than your average rated stock. The paper portfolio holds a quarter of the slot.",
+  SELL: "Strongest negative call: forecast to do much worse than your average rated stock. Get out, or don't buy. The paper portfolio sells it (0%).",
   UNKNOWN: "The agents' final decision couldn't be read as one of the five ratings.",
 };
 
@@ -27,7 +27,7 @@ export const TERMS = {
   bps: "Basis points: 1 bp = 0.01%. 10 bps per side means each buy or sell costs 0.1% of its value.",
   quick: "Skips the three risk analysts' debate: about half the time and cost, at the price of a slightly less careful rating.",
   weekly: "Re-rates every tracked stock once a week so the paper portfolio trades on fresh ratings. Runs only while this server is on.",
-  score: "0 to 100, higher is better. 50 means forecast to match the index over the next 3 months. It adjusts for how much the stock normally moves. Roughly: Buy 77+, Overweight 60-77, Hold 40-60, Underweight 23-40, Sell below 23. It is the AI's opinion, not a proven chance of winning.",
+  score: "0 to 100, higher is better. 50 means forecast to match your average rated stock over the next 3 months. The AI tends to be too negative about every stock, so ratings compare stocks with each other instead of with the index. It adjusts for how much the stock normally moves. Roughly: Buy 62+, Overweight 56-62, Hold 44-56, Underweight 38-44, Sell below 38. It is the AI's opinion, not a proven chance of winning.",
   forecastRank: "Your rated stocks ordered by score; 1 is the highest. It only compares them with each other, so number 1 can still be forecast to trail the index. Forecasts more than 7 days older than the newest are left out.",
   scorecard: "How each rating worked out: the stock's return minus its index's return, dividends included, 21 trading days (1 month) and 63 trading days (3 months) after the next open. Good ratings show Buy at the top and Sell at the bottom.",
   rankCorrelation: "Whether higher forecasts really did better. 1 is a perfect ordering, 0 is no better than chance, below 0 is backwards. Weekly ratings of the same stock overlap, so treat it as a rough guide.",

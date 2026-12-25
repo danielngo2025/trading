@@ -68,6 +68,8 @@ export interface Forecast {
   horizon_days: number;
   volatility_pct: number;
   volatility_estimated: boolean;
+  // Recent average forecast, subtracted before rating; 0 when there were too few to average.
+  center_pct?: number;
 }
 
 export interface AnalysisSummary {
@@ -79,7 +81,7 @@ export interface AnalysisSummary {
   value_rating?: Rating | null;
   // Absent on analyses made before ratings were computed from forecasts.
   forecast?: Forecast | null;
-  // 0-100, 50 = level with the index; null without a forecast.
+  // 0-100, 50 = level with the average forecast; null without a forecast.
   score?: number | null;
   // 1 = highest score; null when there is no recent forecast to compare.
   forecast_rank?: number | null;

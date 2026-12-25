@@ -8,28 +8,33 @@ const CASES = [
   { key: "bear", label: "Bad case" },
 ] as const;
 
-// Scores at the rating cutoffs of 0.25 and 0.75 standard deviations.
+// Scores at the rating cutoffs of 0.15 and 0.30 standard deviations.
 const BANDS = [
-  { label: "Sell", to: 23, className: "bg-red-500/50" },
-  { label: "Underweight", to: 40, className: "bg-orange-400/50" },
-  { label: "Hold", to: 60, className: "bg-yellow-400/50" },
-  { label: "Overweight", to: 77, className: "bg-emerald-400/50" },
+  { label: "Sell", to: 38, className: "bg-red-500/50" },
+  { label: "Underweight", to: 44, className: "bg-orange-400/50" },
+  { label: "Hold", to: 56, className: "bg-yellow-400/50" },
+  { label: "Overweight", to: 62, className: "bg-emerald-400/50" },
   { label: "Buy", to: 100, className: "bg-green-500/50" },
 ];
 
-function verdict(score: number, index: string) {
-  if (Math.abs(score - 50) <= 2) return `Forecast to do about as well as the index (${index}).`;
-  const size = Math.abs(score - 50) < 10 ? "slightly " : "";
-  return `Forecast to do ${size}${score > 50 ? "better" : "worse"} than the index (${index}).`;
+// Scores bunch around 50, so the scale zooms in on the part they use.
+const SCALE = { from: 20, to: 80 };
+const position = (score: number) =>
+  ((Math.min(Math.max(score, SCALE.from), SCALE.to) - SCALE.from) / (SCALE.to - SCALE.from)) * 100;
+
+function verdict(score: number, peer: string) {
+  if (Math.abs(score - 50) <= 2) return `Forecast to do about as well as ${peer}.`;
+  const size = Math.abs(score - 50) < 6 ? "slightly " : "";
+  return `Forecast to do ${size}${score > 50 ? "better" : "worse"} than ${peer}.`;
 }
 
 function Scale({ score }: { score: number }) {
   return (
     <div className="relative pt-3" aria-hidden>
-      <div className="absolute top-0 -translate-x-1/2 text-[10px] leading-none" style={{ left: `${score}%` }}>▼</div>
+      <div className="absolute top-0 -translate-x-1/2 text-[10px] leading-none" style={{ left: `${position(score)}%` }}>▼</div>
       <div className="flex gap-px">
         {BANDS.map((b, i) => (
-          <div key={b.label} style={{ width: `${b.to - (BANDS[i - 1]?.to ?? 0)}%` }} className="min-w-0">
+          <div key={b.label} style={{ width: `${position(b.to) - position(BANDS[i - 1]?.to ?? 0)}%` }} className="min-w-0">
             <div className={`h-2 ${b.className}`} />
             <div className="mt-1 text-[10px] text-muted-foreground truncate text-center">{b.label}</div>
           </div>
@@ -45,6 +50,7 @@ export function ScoreBox({ score, forecast, factors }: {
   factors: { factor: string; effect: string }[];
 }) {
   const months = Math.round(forecast.horizon_days / 21);
+  const center = forecast.center_pct ?? 0;
   const total = CASES.reduce((sum, c) => sum + forecast.scenarios[c.key].p, 0) || 1;
   return (
     <div className="space-y-2">
@@ -53,7 +59,7 @@ export function ScoreBox({ score, forecast, factors }: {
         <div className="flex items-baseline gap-3 flex-wrap">
           <span className="text-2xl font-mono tabular-nums">{Math.round(score)}</span>
           <span className="text-xs text-muted-foreground">out of 100</span>
-          <span className="text-sm">{verdict(score, forecast.benchmark)}</span>
+          <span className="text-sm">{verdict(score, center ? "your average rated stock" : `the index (${forecast.benchmark})`)}</span>
         </div>
         <Scale score={score} />
 
@@ -84,12 +90,24 @@ export function ScoreBox({ score, forecast, factors }: {
                   <td className="py-1 font-sans" colSpan={3}>Average forecast</td>
                   <td className="py-1 text-right">{signed(forecast.expected_pct)}</td>
                 </tr>
+                {center !== 0 && (
+                  <>
+                    <tr className="border-t border-border">
+                      <td className="py-1 font-sans" colSpan={3}>Average across rated stocks</td>
+                      <td className="py-1 text-right">{signed(center)}</td>
+                    </tr>
+                    <tr className="border-t border-border font-medium">
+                      <td className="py-1 font-sans" colSpan={3}>Better or worse than average</td>
+                      <td className="py-1 text-right">{signed(forecast.expected_pct - center)}</td>
+                    </tr>
+                  </>
+                )}
               </tbody>
             </table>
             <p className="text-xs text-muted-foreground">
               This stock normally moves about ±{forecast.volatility_pct.toFixed(0)}% against the index in {months} months
               {forecast.volatility_estimated && " (a default, as it has too little price history)"}. The score weighs the
-              average forecast against that, so the same forecast moves a calm stock&apos;s score more than a jumpy one&apos;s.
+              {center ? " gap to the average stock" : " average forecast"} against that, so the same forecast moves a calm stock&apos;s score more than a jumpy one&apos;s.
             </p>
           </div>
 

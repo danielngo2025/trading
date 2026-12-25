@@ -38,19 +38,21 @@ Backtest mode hides the live fundamentals snapshot and prices each run at that d
 
 The Research Manager reads the bull/bear debate in both orders and averages the two forecasts, because a single forecast can move by a few points between runs. The Trader plans around the resulting rating but can't change it.
 
-The Portfolio Manager doesn't pick a rating. It forecasts bull, base and bear returns against the index (XIU for `.TO`/`.V`, SPY otherwise) over 3 months, and `tradingagents/agents/utils/forecast.py` turns the average into a rating:
+The Portfolio Manager doesn't pick a rating. It forecasts bull, base and bear returns against the index (XIU for `.TO`/`.V`, SPY otherwise) over 3 months, and `tradingagents/agents/utils/forecast.py` turns its expected return into a rating.
 
-| Rating | Expected return vs index | Slot held |
+The model leans negative on nearly every stock, so the rating uses the forecast minus the average forecast across stocks rated in the last 7 days. Ratings are therefore relative: Overweight means better than your other stocks, not certain to beat the index. When a run finishes, every stock with that trade date is rated again against the same average. With fewer than 10 recent forecasts nothing is subtracted.
+
+| Rating | Forecast minus the average | Slot held |
 |---|---|---|
-| Buy | at least +0.75σ | 100% |
-| Overweight | +0.25σ to +0.75σ | 75% |
-| Hold | within ±0.25σ | 50% |
-| Underweight | -0.25σ to -0.75σ | 25% |
-| Sell | -0.75σ or worse | 0% |
+| Buy | at least +0.30σ | 100% |
+| Overweight | +0.15σ to +0.30σ | 75% |
+| Hold | within ±0.15σ | 50% |
+| Underweight | -0.15σ to -0.30σ | 25% |
+| Sell | -0.30σ or worse | 0% |
 
 σ is the stock's own 3-month volatility against the index, so expect mostly Holds. Bands live in `rating` and slot sizes in `simulation.rating_weights` in the config; Interactive Brokers orders use the same sizes. An unreadable forecast is saved as `UNKNOWN` and never traded. A stock whose price history stops more than 5 days before the trade date fails instead of being rated on old prices.
 
-Each stock also gets a score out of 100: the normal-curve position of its forecast divided by σ, so 50 is level with the index, Hold is about 40-60, Buy starts near 77 and Sell below 23. It is a restatement of the forecast, not a measured chance of beating the index. Each stock's page has a "Why this score" box with the three cases, the calculation and the factors the Portfolio Manager listed. The Run tab ranks rated stocks by score, highest first, leaving out forecasts more than 7 days older than the newest. The rank is relative: number 1 can still be forecast to trail the index, and it never affects position sizes.
+Each stock also gets a score out of 100: the normal-curve position of its forecast minus the average, divided by σ, so 50 is an average stock, Hold is about 44-56, Buy starts near 62 and Sell below 38. It is a restatement of the forecast, not a measured chance of beating the index. Each stock's page has a "Why this score" box with the three cases, the calculation and the factors the Portfolio Manager listed. The Run tab ranks rated stocks by score, highest first, leaving out forecasts more than 7 days older than the newest. The rank is relative: number 1 can still be forecast to trail the index, and it never affects position sizes.
 
 The simulation's cash is Canadian dollars: US prices and dividends are converted at each day's USD/CAD rate, so exchange-rate moves count in its results. Scores against the index stay in the stock's own currency.
 
