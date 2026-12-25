@@ -13,6 +13,7 @@ from tradingagents.agents.utils.fundamental_data_tools import (
     get_cashflow,
     get_income_statement
 )
+from tradingagents.dataflows.y_finance import company_name
 from tradingagents.agents.utils.news_data_tools import (
     get_news,
     get_insider_transactions,
@@ -54,8 +55,14 @@ def debate_format(words: int, columns: str) -> str:
 
 def build_instrument_context(ticker: str) -> str:
     """Describe the exact instrument so agents preserve exchange-qualified tickers."""
+    name = company_name(ticker)
+    # Without the name, agents guess one from the ticker and report on the wrong company.
+    identity = (f"The instrument to analyze is `{ticker}`, which is {name}. Ignore news about any other company "
+                "with a similar ticker or name. " if name else
+                f"The instrument to analyze is `{ticker}`. Its company name could not be looked up: "
+                "take it from the tool data, never guess it from the ticker. ")
     return (
-        f"The instrument to analyze is `{ticker}`. "
+        identity +
         "Use this exact ticker in every tool call, report, and recommendation, "
         "preserving any exchange suffix (e.g. `.TO`, `.L`, `.HK`, `.T`)."
     )
