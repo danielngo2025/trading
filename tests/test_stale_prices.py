@@ -37,6 +37,7 @@ def test_run_fails_the_stale_stock_before_any_agent_and_continues(monkeypatch):
     monkeypatch.setattr(runner, "_resolve_trade_date", lambda d: d)
     monkeypatch.setattr(runner.store, "get_run", lambda _: run)
     monkeypatch.setattr(runner.store, "save_run", lambda _: None)
+    monkeypatch.setattr(runner.store, "rerate", lambda *_: {})  # would rewrite the real saved ratings
     streamed = []
 
     def stream(state, **_):

@@ -278,6 +278,15 @@ def _execute(run_id: str) -> None:
             _update_item(run, ticker, status="failed", error=str(exc),
                          trace=traceback.format_exc()[-2000:], finished_at=time.time())
 
+    # Stocks early in the run were rated before the rest of its forecasts existed.
+    try:
+        ratings = store.rerate(trade_date, run.get("backtest", False))
+        for item in run["items"]:
+            if item["status"] == "done" and item["ticker"] in ratings:
+                _update_item(run, item["ticker"], rating=ratings[item["ticker"]])
+    except Exception:
+        log.exception("Could not re-rate %s", trade_date)
+
     cancelled = run_id in _cancelled
     run["status"] = "cancelled" if cancelled else "done"
     run["cancel_requested"] = cancelled

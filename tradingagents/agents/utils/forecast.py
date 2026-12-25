@@ -5,7 +5,9 @@ import logging
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
-from statistics import NormalDist
+from datetime import date
+from pathlib import Path
+from statistics import NormalDist, fmean
 
 import pandas as pd
 
@@ -17,6 +19,10 @@ log = logging.getLogger(__name__)
 SCENARIOS = ("bull", "base", "bear")
 TRADING_DAYS = 252
 MIN_HISTORY = 60
+# One weekly re-rate cycle; forecasts further apart than this aren't comparable.
+RECENT_DAYS = 7
+# With fewer forecasts the average says more about those stocks than about the model's lean.
+MIN_PEERS = 10
 
 FORECAST_PROMPT = """Do not state a rating: fixed rules turn your forecast into one. Forecast the stock's return minus the {benchmark} return over the next {months} months.
 - News already in the price is not an edge. Most stocks have an expected excess return near zero; move away from zero only as far as the evidence supports, and equally readily in both directions.
@@ -62,23 +68,59 @@ def rating_cutoffs(ticker: str, trade_date: str) -> dict:
         sigma = None
     used = sigma or cfg["fallback_volatility_pct"]
     return {"benchmark": benchmark, "horizon_days": cfg["horizon_days"], "volatility_pct": round(used, 2),
-            "volatility_estimated": sigma is None,
-            "hold_pct": round(used * cfg["hold_band"], 2), "strong_pct": round(used * cfg["strong_band"], 2)}
+            "volatility_estimated": sigma is None, **_bands(used)}
 
 
-def rate(expected_pct: float, cutoffs: dict) -> str:
-    if abs(expected_pct) < cutoffs["hold_pct"]:
+def _bands(volatility_pct: float) -> dict:
+    cfg = get_config()["rating"]
+    return {"hold_pct": round(volatility_pct * cfg["hold_band"], 2),
+            "strong_pct": round(volatility_pct * cfg["strong_band"], 2)}
+
+
+def recent_center(analyses: Path, trade_date: str) -> float:
+    """Average forecast across stocks in the week up to `trade_date`: the model's lean, which ratings subtract."""
+    day, latest = date.fromisoformat(trade_date), {}
+    for path in sorted(analyses.glob("*/*.json")):
+        try:
+            age = (day - date.fromisoformat(path.stem)).days
+        except ValueError:
+            continue
+        if 0 <= age <= RECENT_DAYS:
+            expected = (json.loads(path.read_text(encoding="utf-8")).get("forecast") or {}).get("expected_pct")
+            if expected is not None:
+                latest[path.parent.name] = expected  # dates sort ascending, so the newest wins
+    return round(fmean(latest.values()), 2) if len(latest) >= MIN_PEERS else 0.0
+
+
+def _saved_analyses() -> Path:
+    cfg = get_config()
+    return Path(cfg["results_dir"], "web", *(["backtest"] if cfg["backtest_mode"] else []), "analyses")
+
+
+def relative_pct(forecast: dict) -> float:
+    return round(forecast["expected_pct"] - forecast.get("center_pct", 0.0), 2)
+
+
+def recenter(forecast: dict, center_pct: float) -> dict:
+    """The same forecast, rated against a new average with the current bands."""
+    out = {**forecast, "center_pct": center_pct, **_bands(forecast["volatility_pct"])}
+    return {**out, "rating": rate(relative_pct(out), out)}
+
+
+def rate(relative: float, cutoffs: dict) -> str:
+    if abs(relative) < cutoffs["hold_pct"]:
         return "HOLD"
-    strong = abs(expected_pct) >= cutoffs["strong_pct"]
-    if expected_pct > 0:
+    strong = abs(relative) >= cutoffs["strong_pct"]
+    if relative > 0:
         return "BUY" if strong else "OVERWEIGHT"
     return "SELL" if strong else "UNDERWEIGHT"
 
 
 def forecast_score(forecast: dict | None) -> float | None:
-    """0-100, 50 = level with the index; same volatility scaling as the rating, so the two can't disagree."""
-    expected, sigma = ((forecast or {}).get(k) for k in ("expected_pct", "volatility_pct"))
-    return round(100 * NormalDist().cdf(expected / sigma), 1) if expected is not None and sigma else None
+    """0-100, 50 = level with the average forecast; same volatility scaling as the rating, so the two can't disagree."""
+    if not forecast or forecast.get("expected_pct") is None or not forecast.get("volatility_pct"):
+        return None
+    return round(100 * NormalDist().cdf(relative_pct(forecast) / forecast["volatility_pct"]), 1)
 
 
 def _valid(data) -> bool:
@@ -109,7 +151,15 @@ def _header(forecast: dict) -> str:
     cases = ", ".join(f"{s} {v['excess_pct']:+.0f}% at {v['p']:.0f}%" for s, v in forecast["scenarios"].items())
     return (f"**Rating: {forecast['rating']}** — expected {forecast['expected_pct']:+.1f}% vs {forecast['benchmark']} "
             f"over {months} months ({cases}).\n\nFor this stock, Hold is within ±{forecast['hold_pct']:.1f}% "
-            f"and Buy/Sell start at ±{forecast['strong_pct']:.1f}%.")
+            f"of the recent average forecast ({forecast['center_pct']:+.1f}%) "
+            f"and Buy/Sell start ±{forecast['strong_pct']:.1f}% from it.")
+
+
+def replace_header(report: str, forecast: dict) -> str:
+    parts = report.split("\n\n", 2)
+    if not computed_rating(report) or len(parts) < 3 or not parts[1].startswith("For this stock, Hold is within"):
+        return report
+    return f"{_header(forecast)}\n\n{parts[2]}"
 
 
 def _ask(llm, prompt: str) -> tuple[dict | None, str]:
@@ -151,7 +201,8 @@ def forecast_and_rate(llm, prompts: dict[str, str], ticker: str, trade_date: str
     scenarios = _average([f for f, _ in readable.values()])
     expected = round(sum(_expected(f) for f, _ in readable.values()) / len(readable), 2)
     cutoffs = rating_cutoffs(ticker, trade_date)
-    forecast = {"rating": rate(expected, cutoffs), "expected_pct": expected, "scenarios": scenarios, **cutoffs}
+    forecast = recenter({"rating": None, "expected_pct": expected, "scenarios": scenarios, **cutoffs},
+                        recent_center(_saved_analyses(), trade_date))
     bodies = [body if len(prompts) == 1 else f"### {label} ({_expected(f):+.1f}%)\n\n{body}"
               for label, (f, body) in readable.items()]
     return "\n\n".join([_header(forecast), *bodies]), forecast
