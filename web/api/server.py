@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from tradingagents.agents.utils.forecast import forecast_score
 from tradingagents.simulation.runner import run_simulation
-from web.api import market, models, runner, schedule, store, watch
+from web.api import market, models, paper, runner, schedule, store, watch
 from web.api.explain import thesis_factors
 from web.api.quality import data_warnings
 from web.api.universe import add_ticker, get_universe, remove_ticker
@@ -78,6 +78,21 @@ class ScheduleSettings(BaseModel):
 class WatchLevels(BaseModel):
     above: float | None = Field(None, gt=0)
     below: float | None = Field(None, gt=0)
+
+
+class PaperOrderRequest(BaseModel):
+    ticker: str = Field(min_length=1, max_length=20)
+    side: Literal["BUY", "SELL"]
+    amount: float | None = Field(None, gt=0, allow_inf_nan=False)  # CAD, for buys
+    shares: float | None = Field(None, gt=0, allow_inf_nan=False)  # for sells
+
+
+class PaperOrders(BaseModel):
+    orders: list[PaperOrderRequest] = Field(min_length=1, max_length=60)
+
+
+class PaperReset(BaseModel):
+    starting_cash: float = Field(ge=100, le=100_000_000, allow_inf_nan=False)
 
 
 @app.get("/api/universe")
@@ -227,6 +242,37 @@ def simulation(source: str = "forward", include_contaminated: bool = False, refr
             raise HTTPException(502, f"Simulation failed: {exc}")
         _sim_cache[key] = (time.time(), report)
     return report
+
+
+def _paper(action, *args):
+    try:
+        return action(*args)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"Could not price the paper account: {exc}")
+
+
+@app.get("/api/paper")
+def paper_account(refresh: bool = False):
+    return _paper(paper.get_account, refresh)
+
+
+@app.post("/api/paper/orders")
+def paper_place(body: PaperOrders):
+    return _paper(paper.place_orders, [o.model_dump() for o in body.orders])
+
+
+@app.delete("/api/paper/orders/{order_id}")
+def paper_cancel(order_id: str):
+    return _paper(paper.cancel_order, order_id)
+
+
+@app.post("/api/paper/reset")
+def paper_reset(body: PaperReset):
+    return _paper(paper.reset, body.starting_cash)
 
 
 @app.get("/api/schedule")
