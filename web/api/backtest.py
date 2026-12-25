@@ -60,7 +60,7 @@ def main(
     todo = todo[:max_runs]
     for day in sorted({d for d, _ in todo}):
         items = [{"ticker": t} for d, t in todo if d == day]
-        run = runner.create_run(items, day, quick, backtest=True, enqueue=False)
+        run = runner.create_run(items, day, quick, backtest=True, enqueue=False, knowledge_cutoff=cutoff)
         typer.echo(f"{day}: rating {', '.join(i['ticker'] for i in items)} (run {run['id']})")
         runner._execute(run["id"])
         for item in (store.get_run(run["id"]) or {}).get("items", []):

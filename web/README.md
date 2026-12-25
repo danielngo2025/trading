@@ -36,7 +36,7 @@ Forward ratings fill at the first market open after they were saved, and are sco
 
 Slots are split between the stocks rated so far, and every holding is resized when a new stock joins. Buy-and-hold keeps equal money in the same stocks from their first rating. The report also compares the strategy with the same share of the account spread evenly over those stocks, which separates stock picking from holding cash. The live-trading gate still uses the buy-and-hold verdict.
 
-Backtest mode hides the live fundamentals snapshot and prices each run at that day's close. yfinance news only reaches back a few weeks, and without `--knowledge-cutoff` every past date counts as contaminated (the model may know what happened).
+Backtest mode hides the live fundamentals snapshot, global news and insider trades, cuts prices, indicators and stock news off at the rated date, and shows financial statements only 60 days (quarterly) or 90 days (annual) after the period ends, since they are published later. Each run is priced at that day's close. yfinance news only reaches back a few weeks, and without `--knowledge-cutoff` every past date counts as contaminated (the model may know what happened).
 
 ## How ratings are made
 
