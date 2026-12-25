@@ -317,11 +317,13 @@ def start_worker() -> None:
 
 def create_run(tickers: list[dict], trade_date: str | None, quick: bool, provider: str | None = None,
                deep_model: str | None = None, quick_model: str | None = None, force: bool = False,
-               reuse_fundamentals: bool = True, backtest: bool = False, enqueue: bool = True) -> dict:
+               reuse_fundamentals: bool = True, backtest: bool = False, enqueue: bool = True,
+               knowledge_cutoff: str | None = None) -> dict:
     config = DEFAULT_CONFIG.copy()
     config["skip_risk_debate"] = quick
     config["backtest_mode"] = backtest
     config["backtest_date"] = trade_date if backtest else None
+    config["knowledge_cutoff"] = knowledge_cutoff or config["knowledge_cutoff"]
     if provider:
         config["llm_provider"] = provider
     if deep_model:

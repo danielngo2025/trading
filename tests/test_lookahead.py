@@ -50,6 +50,8 @@ def test_undated_stock_news_is_dropped(backtest):
 
 def test_backtest_runs_carry_their_date():
     with mock.patch.object(runner.store, "save_run"):
-        run = runner.create_run([{"ticker": "RY.TO"}], DAY, True, backtest=True, enqueue=False)
+        run = runner.create_run([{"ticker": "RY.TO"}], DAY, True, backtest=True, enqueue=False,
+                                knowledge_cutoff="2026-01-31")
         live = runner.create_run([{"ticker": "RY.TO"}], DAY, True, enqueue=False)
     assert (runner.full_config(run)["backtest_date"], runner.full_config(live)["backtest_date"]) == (DAY, None)
+    assert run["config"]["knowledge_cutoff"] == "2026-01-31"
