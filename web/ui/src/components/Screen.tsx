@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ListFilter, TrendingUp } from "lucide-react";
 import { api, queryKeys, type AnalysisSummary, type Rating } from "../api";
@@ -7,15 +7,19 @@ import {
   Notice,
   RatingBadge,
   RatingTrail,
+  SectorSelect,
   Segmented,
   Skeleton,
+  SortHeader,
   changeColor,
   daysSince,
   duration,
+  nextSort,
   price,
   signed,
-  InfoTip,
+  sortRows,
   Tip,
+  type Sort,
 } from "./shared";
 import { RATING_SCALE, TERMS } from "../glossary";
 
@@ -32,10 +36,23 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 const RATING_ORDER: Record<Rating, number> = { BUY: 0, OVERWEIGHT: 1, HOLD: 2, UNDERWEIGHT: 3, SELL: 4, UNKNOWN: 5 };
 
+type SortKey = "sector" | "rating" | "score" | "price" | "trade_date";
+type ScreenRow = AnalysisSummary & { sector: string };
+// Columns that read naturally from the smallest value; for ratings that is Buy.
+const ASCENDING_FIRST: SortKey[] = ["sector", "rating"];
+
+const SORT_VALUE: Record<SortKey, (a: ScreenRow) => string | number | null | undefined> = {
+  sector: (a) => a.sector,
+  rating: (a) => RATING_ORDER[a.rating],
+  score: (a) => a.score,
+  price: (a) => a.quote.price,
+  trade_date: (a) => a.trade_date,
+};
+
 // Analyses older than this describe a market that has moved on.
 const STALE_DAYS = 7;
 
-function Row({ a, onSelect }: { a: AnalysisSummary; onSelect: (ticker: string) => void }) {
+function Row({ a, onSelect }: { a: ScreenRow; onSelect: (ticker: string) => void }) {
   const age = daysSince(a.trade_date);
   return (
     <tr
@@ -44,8 +61,9 @@ function Row({ a, onSelect }: { a: AnalysisSummary; onSelect: (ticker: string) =
     >
       <td className="px-3 py-2">
         <div className="font-mono text-sm font-medium">{a.ticker}</div>
-        <div className="text-[11px] text-muted-foreground truncate max-w-[200px]">{a.company ?? "—"}</div>
+        <div className="text-[11px] text-muted-foreground truncate max-w-[160px]" title={a.company ?? undefined}>{a.company ?? "—"}</div>
       </td>
+      <td className="px-3 py-2 text-[11px] text-muted-foreground hidden lg:table-cell">{a.sector || "—"}</td>
       <td className="px-3 py-2">
         <div className="flex items-center gap-1.5">
           <RatingBadge rating={a.rating} />
@@ -72,13 +90,13 @@ function Row({ a, onSelect }: { a: AnalysisSummary; onSelect: (ticker: string) =
       <td className={`px-3 py-2 text-xs font-mono tabular-nums hidden sm:table-cell ${changeColor(a.quote.change_pct)}`}>
         {signed(a.quote.change_pct)}
       </td>
-      <td className="px-3 py-2 text-xs font-mono tabular-nums">
+      <td className="px-3 py-2 text-xs font-mono tabular-nums whitespace-nowrap">
         <span className={age > STALE_DAYS ? "text-destructive" : ""} title={age > STALE_DAYS ? "Stale — re-run before acting" : undefined}>
           {a.trade_date}
         </span>
         <span className="text-[10px] text-muted-foreground ml-1.5">{age === 0 ? "today" : `${age}d`}</span>
       </td>
-      <td className="px-3 py-2 text-xs font-mono tabular-nums text-muted-foreground hidden lg:table-cell">
+      <td className="px-3 py-2 text-xs font-mono tabular-nums text-muted-foreground whitespace-nowrap hidden lg:table-cell">
         {duration(a.duration_s)}
       </td>
       <td className="px-3 py-2 text-[11px] text-muted-foreground hidden xl:table-cell truncate max-w-[160px]">
@@ -91,24 +109,39 @@ function Row({ a, onSelect }: { a: AnalysisSummary; onSelect: (ticker: string) =
 export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const { data, isLoading } = useQuery({ queryKey: queryKeys.analyses, queryFn: api.analyses });
+  const [sector, setSector] = useState("all");
+  const [sort, setSort] = useState<Sort<SortKey>>({ key: "rating", desc: false });
+  // Ratings don't store a sector; the Run list has it.
+  const universe = useQuery({ queryKey: queryKeys.universe, queryFn: () => api.universe(), staleTime: Infinity });
+  const all = useMemo<ScreenRow[]>(() => {
+    const sectorOf = new Map(universe.data?.stocks.map((s) => [s.ticker, s.sector]));
+    return (data?.analyses ?? []).map((a) => ({ ...a, sector: sectorOf.get(a.ticker) ?? "" }));
+  }, [data, universe.data]);
+  const sectors = useMemo(() => [...new Set(all.map((a) => a.sector).filter(Boolean))].sort(), [all]);
 
   if (isLoading) return <Skeleton />;
 
-  const all = data?.analyses ?? [];
   if (all.length === 0) {
     return <EmptyState icon={TrendingUp} message="No analyses yet. Pick stocks under Run to start one." />;
   }
 
-  const rows = all
-    .filter((a) => filter === "all" || a.rating === filter)
-    .sort((x, y) => RATING_ORDER[x.rating] - RATING_ORDER[y.rating] || (y.score ?? -1) - (x.score ?? -1) || x.ticker.localeCompare(y.ticker));
+  const rows = sortRows(
+    all.filter((a) => (filter === "all" || a.rating === filter) && (sector === "all" || a.sector === sector)),
+    SORT_VALUE[sort.key],
+    sort.desc,
+    (x, y) => (y.score ?? -1) - (x.score ?? -1) || x.ticker.localeCompare(y.ticker),
+  );
+  const onSort = (key: SortKey) => setSort((prev) => nextSort(prev, key, ASCENDING_FIRST));
   const stale = all.filter((a) => daysSince(a.trade_date) > STALE_DAYS).length;
   const gaps = all.filter((a) => a.warnings.length > 0).length;
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <Segmented options={FILTERS} value={filter} onChange={setFilter} />
+        <div className="flex items-center gap-2 flex-wrap">
+          <Segmented options={FILTERS} value={filter} onChange={setFilter} />
+          <SectorSelect sectors={sectors} value={sector} onChange={setSector} />
+        </div>
         <div className="text-xs text-muted-foreground flex items-center gap-1.5">
           <ListFilter className="h-3.5 w-3.5" />
           {rows.length} of {all.length} shown
@@ -127,16 +160,13 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
           <thead>
             <tr className="bg-accent/20 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
               <th className="px-3 py-2 text-left font-medium">Ticker</th>
-              <th className="px-3 py-2 text-left font-medium">
-                <span className="inline-flex items-center">Rating<InfoTip text={RATING_SCALE} /></span>
-              </th>
-              <th className="px-3 py-2 text-left font-medium">
-                <span className="inline-flex items-center">Score<InfoTip text={TERMS.score} /></span>
-              </th>
+              <SortHeader label="Sector" col="sector" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden lg:table-cell" />
+              <SortHeader label="Rating" col="rating" sort={sort} onSort={onSort} help={RATING_SCALE} className="px-3 py-2 text-left font-medium" />
+              <SortHeader label="Score" col="score" sort={sort} onSort={onSort} help={TERMS.score} className="px-3 py-2 text-left font-medium" />
               <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Trend</th>
-              <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Price</th>
+              <SortHeader label="Price" col="price" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden sm:table-cell" />
               <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Day</th>
-              <th className="px-3 py-2 text-left font-medium">As of</th>
+              <SortHeader label="As of" col="trade_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium" />
               <th className="px-3 py-2 text-left font-medium hidden lg:table-cell">Took</th>
               <th className="px-3 py-2 text-left font-medium hidden xl:table-cell">Model</th>
             </tr>
@@ -145,6 +175,13 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
             {rows.map((a) => (
               <Row key={a.ticker} a={a} onSelect={onSelect} />
             ))}
+            {rows.length === 0 && (
+              <tr className="border-t border-border">
+                <td colSpan={10} className="px-3 py-8 text-center text-xs text-muted-foreground">
+                  No rated stocks match these filters.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
