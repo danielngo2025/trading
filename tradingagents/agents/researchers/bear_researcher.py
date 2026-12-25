@@ -1,4 +1,4 @@
-from tradingagents.agents.utils.agent_utils import debate_format
+from tradingagents.agents.utils.agent_utils import build_instrument_context, debate_format
 
 def create_bear_researcher(llm, memory):
     def bear_node(state) -> dict:
@@ -37,7 +37,9 @@ Company fundamentals report: {fundamentals_report}
 Conversation history of the debate: {history}
 Last bull argument: {current_response}
 Reflections from similar situations and lessons learned: {past_memory_str}
-Use this information to deliver a compelling bear argument, refute the bull's claims, and show the risks and weaknesses of investing in the stock. You must also address reflections and learn from lessons and mistakes you made in the past.""" + debate_format(
+Use this information to deliver a compelling bear argument, refute the bull's claims, and show the risks and weaknesses of investing in the stock. You must also address reflections and learn from lessons and mistakes you made in the past.
+
+{build_instrument_context(state["company_of_interest"])}""" + debate_format(
             200, "Point | Evidence | Why it beats the bull case")
 
         response = llm.invoke(prompt)

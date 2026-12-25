@@ -319,6 +319,19 @@ def get_fundamentals(
     return cached_fetch("fundamentals", cache_key, _fetch)
 
 
+def company_name(ticker: str) -> str | None:
+    """The listed company's name, or None when Yahoo doesn't know it or is unreachable."""
+    def _fetch():
+        try:
+            info = yf_retry(lambda: yf.Ticker(ticker.upper()).info) or {}
+            return info.get("longName") or info.get("shortName") or "Error: no name"
+        except Exception as e:
+            return f"Error: {e}"
+
+    name = cached_fetch("company_name", f"{ticker.upper()}-name", _fetch, ttl_seconds=30 * 24 * 3600)
+    return None if name.startswith("Error") else name
+
+
 def _pct_to_ratio(value):
     return round(value / 100, 2) if isinstance(value, (int, float)) else None
 
