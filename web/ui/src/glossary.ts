@@ -14,13 +14,15 @@ export const RATING_SCALE =
   "Overweight and Underweight are the milder versions of Buy and Sell. Hover a badge for details.";
 
 export const TERMS = {
-  slot: "The paper money is split equally between the tracked stocks; each stock's share is its slot. The rating decides how much of the slot is invested.",
+  slot: "The paper money is split equally between the stocks rated so far; each stock's share is its slot. The rating decides how much of the slot is invested.",
   paperEquity: "What the pretend account is worth now: cash plus shares valued at the last closing price.",
   pnl: "Profit or loss: how much the account gained or lost compared with the starting cash.",
   drawdown: "Max drawdown: the biggest drop from a high point to a later low. It shows how painful the worst stretch was.",
-  buyHold: "Buy & hold: the comparison. Put equal money in every tracked stock on day one and never trade. Beating this is the real test.",
+  buyHold: "Buy & hold: the comparison. Keep equal money in every stock from its first rating on, whatever the rating says. It is always fully invested.",
   vsBuyHold: "Strategy profit minus buy & hold profit. Positive means trading on the ratings did better than doing nothing.",
   verdict: "A statistics check on whether the lead over buy & hold is likely skill or just luck. It needs at least 60 trading days before it can say the edge looks real.",
+  vsMatched: "Strategy profit minus the profit from investing the same share of the account, spread evenly over the same stocks. Holding cash helps both equally, so a lead here comes from picking stocks.",
+  picking: "The same luck-or-skill check, against the same amount invested evenly. This is the better test of the ratings: a strategy that mostly holds cash beats buy & hold whenever the market falls.",
   forward: "Forward: ratings made on the day itself, so the AI couldn't know what happened next. The honest test.",
   backtest: "Backtest: ratings made later for past dates. Faster to collect, but the AI may remember what actually happened.",
   contaminated: "Dates before the AI's training cutoff. It may already know how those stocks moved, so results there look better than they should.",

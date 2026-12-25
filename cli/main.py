@@ -1359,9 +1359,14 @@ def simulate(
         console.print(f"[yellow]Skipped:[/yellow] {r['ticker']} {r['rating'] or 'no rating'} from {r['date']}: {r['reason']}")
 
     verdict = report["excess"] or report["strategy"]["stats"]
-    console.print(f"\n[bold]Does it beat buy-and-hold? {verdict['verdict'].upper()}[/bold]")
-    for reason in verdict["reasons"]:
-        console.print(f"  - {reason}")
+    checks = [("Does it beat buy-and-hold?", verdict)]
+    if report["matched"]:
+        console.print(f"Same money spread evenly over the same stocks: {money(report['matched']['pnl'])}")
+        checks.append(("Do the ratings pick better stocks?", report["picking"]))
+    for question, result in checks:
+        console.print(f"\n[bold]{question} {result['verdict'].upper()}[/bold]")
+        for reason in result["reasons"]:
+            console.print(f"  - {reason}")
     if include_contaminated:
         console.print("[yellow]Includes dates the model may remember: treat this as an upper bound.[/yellow]")
     console.print(f"[dim]Paper money only. Saved to {report['saved_to']}[/dim]")

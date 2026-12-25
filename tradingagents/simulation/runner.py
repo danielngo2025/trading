@@ -1,6 +1,7 @@
 """Load saved ratings, fetch prices and run the strategy against an equal-weight benchmark."""
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -137,27 +138,33 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
             usd_cad = fetch_prices([USD_CAD], week_before, end).get(USD_CAD)
     # The scorecard compares each stock with its own index, so it keeps the listed currency.
     listed_prices, prices = prices, to_cad(prices, usd_cad)
-    slots = sim["universe_size"] or len(tickers)
-    strategy = simulate(ratings, prices, cash, sim["rating_weights"], sim["cost_bps"], slots)
+    strategy = simulate(ratings, prices, cash, sim["rating_weights"], sim["cost_bps"], sim["universe_size"])
 
-    benchmark = None
+    benchmark = matched = None
     if len(strategy.equity):
-        # Buy every rated ticker equally on the strategy's first trading day and just hold.
-        day_before = (strategy.equity.index[0] - timedelta(days=1)).strftime("%Y-%m-%d")
-        hold = [Rating(t, day_before, "BUY") for t in prices]
-        benchmark = simulate(hold, prices, cash, {"BUY": 1.0}, sim["cost_bps"], len(prices) or 1)
+        # Hold every stock equally from its first rating, so neither side knows which stocks come later.
+        first_rated = {}
+        for r in sorted(ratings, key=lambda r: r.fill_after):
+            if r.rating in sim["rating_weights"]:
+                first_rated.setdefault(r.ticker, replace(r, rating="BUY"))
+        benchmark = simulate(list(first_rated.values()), prices, cash, {"BUY": 1.0}, sim["cost_bps"],
+                             sim["universe_size"])
+        # Same stocks and same share invested, spread evenly: what is left is stock picking, not holding cash.
+        matched = benchmark.returns * strategy.invested
 
     curve = pd.DataFrame({"strategy": strategy.equity})
     if benchmark is not None:
         curve["benchmark"] = benchmark.equity
     report = {
         "generated": date.today().isoformat(),
-        "settings": {**sim, "universe_size": slots, "n_trials": n_trials, "start": start, "end": end,
+        "settings": {**sim, "universe_size": strategy.slots, "n_trials": n_trials, "start": start, "end": end,
                      "source": source, "include_contaminated": include_contaminated},
         "tickers": tickers,
         "strategy": _summary(strategy, cash, n_trials),
         "benchmark": _summary(benchmark, cash, 1) if benchmark else None,
         "excess": evaluate(strategy.returns - benchmark.returns, n_trials) if benchmark else None,
+        "matched": {"pnl": cash * float((1 + matched).prod() - 1), "stats": evaluate(matched)} if benchmark else None,
+        "picking": evaluate(strategy.returns - matched, n_trials) if benchmark else None,
         "positions": strategy.positions,
         "holdings": _holdings(strategy, prices, ratings),
         "scorecard": build_scorecard(analyses, listed_prices, index_prices or {}, benchmark_for),

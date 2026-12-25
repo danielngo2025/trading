@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, LineChart, Play, RefreshCw } from "lucide-react";
 import {
   api, queryKeys,
-  type EquityPoint, type Rating, type Schedule, type Scorecard as Score, type SimSide, type SimSource, type Simulation as Sim,
+  type EquityPoint, type Rating, type Schedule, type Scorecard as Score, type SimSide, type SimSource, type SimStats, type Simulation as Sim,
 } from "../api";
 import { Legend, Panel, domainOf, useWidth, type Series } from "./Charts";
 import {
@@ -62,8 +62,9 @@ function Summary({ sim }: { sim: Sim }) {
   const start = sim.settings.starting_cash;
   const side = (s: SimSide | null) => s ? `${money(s.pnl)} (${pct(s.pnl / start)})` : "—";
   const lead = sim.benchmark ? sim.strategy.pnl - sim.benchmark.pnl : null;
+  const picked = sim.matched ? sim.strategy.pnl - sim.matched.pnl : null;
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+    <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
       <Stat label="Paper equity" help={TERMS.paperEquity} value={money(sim.strategy.final_equity)} sub={`from ${money(start)}`} />
       <Stat label="Strategy P/L" help={`${TERMS.pnl} ${TERMS.drawdown}`} value={side(sim.strategy)} tone={changeColor(sim.strategy.pnl)}
         sub={`max drawdown ${(sim.strategy.stats.max_drawdown * 100).toFixed(1)}%`} />
@@ -71,6 +72,21 @@ function Summary({ sim }: { sim: Sim }) {
         sub={sim.benchmark ? `max drawdown ${(sim.benchmark.stats.max_drawdown * 100).toFixed(1)}%` : undefined} />
       <Stat label="Vs buy & hold" help={TERMS.vsBuyHold} value={lead == null ? "—" : money(lead)} tone={changeColor(lead)}
         sub={`${sim.strategy.stats.n_obs} trading days`} />
+      <Stat label="Vs same cash" help={TERMS.vsMatched} value={picked == null ? "—" : money(picked)} tone={changeColor(picked)}
+        sub={sim.matched ? `spread evenly: ${money(sim.matched.pnl)}` : undefined} />
+    </div>
+  );
+}
+
+function Verdict({ title, help, stats }: { title: string; help: string; stats: SimStats }) {
+  return (
+    <div className="space-y-2">
+      <BlockHeading title={title} help={help}>
+        <span className="text-xs font-medium uppercase">{stats.verdict}</span>
+      </BlockHeading>
+      <ul className="text-xs text-muted-foreground list-disc pl-5 space-y-0.5">
+        {stats.reasons.map((r) => <li key={r}>{r}</li>)}
+      </ul>
     </div>
   );
 }
@@ -285,14 +301,8 @@ export function Simulation() {
             ? <EquityChart points={data.equity_curve} start={data.settings.starting_cash} />
             : <p className="text-xs text-muted-foreground">The curve starts after the first fill.</p>}
 
-          <div className="space-y-2">
-            <BlockHeading title="Does it beat buy-and-hold?" help={TERMS.verdict}>
-              <span className="text-xs font-medium uppercase">{verdict.verdict}</span>
-            </BlockHeading>
-            <ul className="text-xs text-muted-foreground list-disc pl-5 space-y-0.5">
-              {verdict.reasons.map((r) => <li key={r}>{r}</li>)}
-            </ul>
-          </div>
+          <Verdict title="Does it beat buy-and-hold?" help={TERMS.verdict} stats={verdict} />
+          {data.picking && <Verdict title="Do the ratings pick better stocks?" help={TERMS.picking} stats={data.picking} />}
 
           <div className="space-y-2">
             <BlockHeading title="Were the ratings right?" help={TERMS.scorecard} />
