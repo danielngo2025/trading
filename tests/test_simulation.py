@@ -204,6 +204,11 @@ class RatingTimingTests(unittest.TestCase):
         self.save("BUY", "2026-06-01T12:00", backtest=True)
         self.assertEqual(self.known(source="backtest"), [("BUY", "2026-01-05")])
 
+    def test_backtest_dates_can_be_rated_in_any_order(self):
+        self.save("SELL", "2026-06-01T12:00", day="2026-01-12", backtest=True)
+        self.save("BUY", "2026-06-02T12:00", day="2026-01-05", backtest=True)
+        self.assertEqual(self.known(source="backtest"), [("BUY", "2026-01-05"), ("SELL", "2026-01-12")])
+
     def test_scorecard_measures_from_the_same_open(self):
         idx = pd.bdate_range("2026-01-05", periods=30)
         jump = pd.DataFrame({"Open": [100.0, 100.0] + [200.0] * 28, "Close": 200.0, "Dividends": 0.0}, index=idx)
