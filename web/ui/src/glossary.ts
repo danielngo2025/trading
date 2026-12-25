@@ -14,6 +14,12 @@ export const RATING_SCALE =
   "Overweight and Underweight are the milder versions of Buy and Sell. Hover a badge for details.";
 
 export const TERMS = {
+  myEquity: "What your pretend account is worth: cash plus your shares at the latest price, in Canadian dollars.",
+  myIndex: "What you would have made putting the same money into the index fund at the same moments (XIU for Canadian stocks, SPY for US ones). If this is higher than your profit, picking stocks didn't pay off.",
+  myCash: "Cash you can still spend. Money for buys that haven't traded yet is set aside.",
+  myReview: "Your profit or loss exactly one month after your first trade. It stays fixed after that, even if you keep trading.",
+  myFill: "While the market is open, orders trade at the latest price, which can be about 15 minutes old. Otherwise they trade at the next market open, so the price may differ from the one shown.",
+  ratingChange: "The rating when you last bought, then the rating now. A drop is a reason to look again.",
   slot: "The paper money is split equally between the stocks rated so far; each stock's share is its slot. The rating decides how much of the slot is invested.",
   paperEquity: "What the pretend account is worth now: cash plus shares valued at the last closing price.",
   pnl: "Profit or loss: how much the account gained or lost compared with the starting cash.",
