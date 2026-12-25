@@ -159,6 +159,8 @@ export function cost(usd: number | undefined | null): string {
   return usd < 0.01 && usd > 0 ? " · <$0.01" : ` · $${usd.toFixed(2)}`;
 }
 
+export const RATING_ORDER: Record<Rating, number> = { BUY: 0, OVERWEIGHT: 1, HOLD: 2, UNDERWEIGHT: 3, SELL: 4, UNKNOWN: 5 };
+
 export interface Sort<K extends string> {
   key: K;
   desc: boolean;

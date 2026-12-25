@@ -9,6 +9,7 @@ import {
   RatingBadge,
   SectorSelect,
   Skeleton,
+  RATING_ORDER,
   SortHeader,
   StatusBadge,
   btnGhost,
@@ -36,10 +37,20 @@ interface ModelChoice {
 
 const MODEL_KEY = "ta.modelChoice";
 
-type SortKey = "market_cap" | "price" | "sector" | "score" | "forecast_rank";
-const SORT_LABEL: Record<SortKey, string> = { market_cap: "market cap", price: "price", sector: "sector", score: "score", forecast_rank: "rank" };
+type SortKey = "ticker" | "sector" | "market_cap" | "price" | "change_pct" | "rating_order" | "rating_date" | "score" | "forecast_rank";
+const SORT_LABEL: Record<SortKey, string> = {
+  ticker: "ticker",
+  sector: "sector",
+  market_cap: "market cap",
+  price: "price",
+  change_pct: "day change",
+  rating_order: "last rating",
+  rating_date: "last rating date",
+  score: "score",
+  forecast_rank: "rank",
+};
 // Columns that read naturally from the smallest value.
-const ASCENDING_FIRST: SortKey[] = ["sector", "forecast_rank"];
+const ASCENDING_FIRST: SortKey[] = ["ticker", "sector", "rating_order", "forecast_rank"];
 
 function loadChoice(): ModelChoice | null {
   try {
@@ -345,7 +356,14 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
       .filter((s) => sector === "all" || s.sector === sector)
       .map((s) => {
         const last = lastRating.get(s.ticker);
-        return { ...s, score: last?.score ?? null, forecast_rank: last?.rank ?? null, forecast_pct: last?.pct ?? null };
+        return {
+          ...s,
+          rating_order: last ? RATING_ORDER[last.rating] : null,
+          rating_date: last?.date ?? null,
+          score: last?.score ?? null,
+          forecast_rank: last?.rank ?? null,
+          forecast_pct: last?.pct ?? null,
+        };
       });
     return sortRows(rows, (s) => s[sort.key], sort.desc, (a, b) => a.rank - b.rank);
   }, [stocks, sector, sort, lastRating]);
@@ -457,13 +475,13 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                 <tr className="bg-accent/20 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
                   <th className="px-3 py-2 w-8" />
                   <th className="px-3 py-2 text-left font-medium">#</th>
-                  <th className="px-3 py-2 text-left font-medium">Ticker</th>
+                  <SortHeader label="Ticker" col="ticker" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium" />
                   <SortHeader label="Sector" col="sector" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden lg:table-cell" />
                   <SortHeader label="Mkt cap" col="market_cap" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden sm:table-cell" />
                   <SortHeader label="Price" col="price" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium" />
-                  <th className="px-3 py-2 text-left font-medium hidden sm:table-cell">Day</th>
-                  <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Last rating</th>
-                  <th className="px-3 py-2 text-left font-medium hidden md:table-cell">Last rating date</th>
+                  <SortHeader label="Day" col="change_pct" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden sm:table-cell" />
+                  <SortHeader label="Last rating" col="rating_order" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden md:table-cell" />
+                  <SortHeader label="Last rating date" col="rating_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden md:table-cell" />
                   <SortHeader label="Score" col="score" sort={sort} onSort={onSort} title={TERMS.score} className="px-3 py-2 text-left font-medium hidden md:table-cell" />
                   <SortHeader label="Rank" col="forecast_rank" sort={sort} onSort={onSort} title={TERMS.forecastRank} className="px-3 py-2 text-left font-medium hidden md:table-cell" />
                 </tr>
