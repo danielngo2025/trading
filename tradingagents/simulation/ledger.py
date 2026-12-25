@@ -11,6 +11,11 @@ class Rating:
     ticker: str
     date: str  # YYYY-MM-DD the analysis was for
     rating: str
+    known_on: str = ""  # last day whose open had passed when the rating was saved; empty = `date`
+
+    @property
+    def fill_after(self) -> str:
+        return self.known_on or self.date
 
 
 @dataclass
@@ -26,9 +31,9 @@ class SimResult:
     skipped: list[dict] = field(default_factory=list)  # rating plus why it did not trade
 
 
-def _fill_date(prices: pd.DataFrame, rating_date: str):
+def _fill_date(prices: pd.DataFrame, after: str):
     # Fill at the next session's open so the rating never trades on a price it may have seen.
-    later = prices.index[prices.index > pd.Timestamp(rating_date)]
+    later = prices.index[prices.index > pd.Timestamp(after)]
     return later[0] if len(later) else None
 
 
@@ -52,13 +57,13 @@ def simulate(
     """Replay ratings against daily Open/Close/Dividends frames (one per ticker, date-indexed)."""
     orders: dict[pd.Timestamp, dict[str, Rating]] = {}
     pending, skipped = [], []
-    for r in sorted(ratings, key=lambda r: r.date):
+    for r in sorted(ratings, key=lambda r: (r.fill_after, r.date)):
         frame = prices.get(r.ticker)
         if frame is None or frame.empty or r.rating not in rating_weights:
             reason = "no prices" if frame is None or frame.empty else "unknown rating"
             skipped.append({**r.__dict__, "reason": reason})
             continue
-        day = _fill_date(frame, r.date)
+        day = _fill_date(frame, r.fill_after)
         if day is None:
             pending.append(r)
             continue
