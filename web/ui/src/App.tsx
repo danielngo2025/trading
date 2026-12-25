@@ -94,7 +94,6 @@ export function App() {
               items={[
                 { value: "screen", label: "Screen" },
                 { value: "run", label: running ? <>Run <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse" /></> : "Run" },
-                { value: "history", label: "History" },
                 { value: "simulation", label: "Simulation" },
                 {
                   value: "alerts",
@@ -102,6 +101,7 @@ export function App() {
                     ? <>Alerts <span className="text-[10px] font-mono px-1 bg-blue-600 text-white">{unseen}</span></>
                     : "Alerts",
                 },
+                { value: "history", label: "History" },
               ]}
               value={tab}
               onChange={setTab}
