@@ -86,7 +86,7 @@ def fetch_prices(tickers: list[str], start: str, end: str | None = None) -> dict
         if hist.empty:
             continue
         hist.index = pd.DatetimeIndex(hist.index.tz_localize(None).normalize())
-        out[ticker] = hist[["Open", "Close", "Dividends"]].sort_index()
+        out[ticker] = hist[["Open", "Close", "Dividends", "Stock Splits"]].sort_index()
     return out
 
 
