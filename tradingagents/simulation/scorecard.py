@@ -6,11 +6,11 @@ HORIZONS = {"1m": 21, "3m": 63}  # trading days
 MIN_RANKED = 10
 
 
-def _total_return(frame: pd.DataFrame | None, rating_date: str, days: int) -> float | None:
+def _total_return(frame: pd.DataFrame | None, after: str, days: int) -> float | None:
     """% return from the next open to the close `days` sessions in, dividends included; None until then."""
     if frame is None:
         return None
-    later = frame[frame.index > pd.Timestamp(rating_date)].dropna(subset=["Open", "Close"])
+    later = frame[frame.index > pd.Timestamp(after)].dropna(subset=["Open", "Close"])
     if len(later) < days:
         return None
     held = later.iloc[:days]
@@ -44,9 +44,10 @@ def build_scorecard(analyses: list[dict], prices: dict[str, pd.DataFrame],
         index = index_prices.get(forecast.get("benchmark") or benchmark_for(a["ticker"]))
         row = {"ticker": a["ticker"], "date": a["trade_date"], "rating": a["rating"],
                "expected_pct": forecast.get("expected_pct")}
+        after = a.get("known_on") or a["trade_date"]
         for name, days in HORIZONS.items():
-            stock = _total_return(prices.get(a["ticker"]), a["trade_date"], days)
-            market = _total_return(index, a["trade_date"], days)
+            stock = _total_return(prices.get(a["ticker"]), after, days)
+            market = _total_return(index, after, days)
             row[name] = None if stock is None or market is None else round(stock - market, 2)
         rows.append(row)
     # Ratings from before forecasts used another method, so they never share an average.

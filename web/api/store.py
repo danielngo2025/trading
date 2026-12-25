@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -42,8 +43,14 @@ def _analyses(backtest: bool) -> Path:
 
 
 def save_analysis(analysis: dict) -> None:
-    folder = _analyses(analysis.get("backtest", False)) / _safe(analysis["ticker"])
-    _write(folder / f"{analysis['trade_date']}.json", analysis)
+    root = _analyses(analysis.get("backtest", False))
+    path = root / _safe(analysis["ticker"]) / f"{analysis['trade_date']}.json"
+    old = _read(path)
+    # Keep what a re-run replaces, so the simulation trades what was believed at the time.
+    if old and not old.get("backtest") and any(old.get(k) != analysis.get(k) for k in ("rating", "created_at")):
+        saved_at = old.get("rated_at") or old.get("created_at") or 0
+        _write(root.with_name("superseded") / path.parent.name / f"{path.stem}-{int(saved_at * 1000)}.json", old)
+    _write(path, analysis)
 
 
 def get_analysis(ticker: str, trade_date: str, backtest: bool = False) -> dict | None:
@@ -65,6 +72,8 @@ def rerate(trade_date: str, backtest: bool = False) -> dict[str, str]:
         if (analysis.get("forecast") or {}).get("expected_pct") is None:
             continue
         forecast = analysis["forecast"] = recenter(analysis["forecast"], center)
+        if analysis["rating"] != forecast["rating"]:
+            analysis["rated_at"] = time.time()  # the new rating wasn't known when the analysis was made
         analysis["rating"] = out[analysis["ticker"]] = forecast["rating"]
         reports = analysis.get("reports") or {}
         if reports.get("final"):

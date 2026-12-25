@@ -32,6 +32,8 @@ uv run tradingagents simulate --source backtest  # past-date ratings
 
 The server re-rates every tracked ticker weekly (default Friday 18:00 Toronto, after the close) so the paper portfolio keeps trading; change or disable it via `PUT /api/schedule/settings` or the Simulation page. A slot missed while the server was off runs later that week.
 
+Forward ratings fill at the first market open after they were saved, and are scored from that open, so a rating made during the day waits for the next session. A re-run moves the rating it replaces to `results/web/superseded/`, and the simulation still trades it for the opens it was in force.
+
 Backtest mode hides the live fundamentals snapshot and prices each run at that day's close. yfinance news only reaches back a few weeks, and without `--knowledge-cutoff` every past date counts as contaminated (the model may know what happened).
 
 ## How ratings are made

@@ -1,8 +1,9 @@
 """Load saved ratings, fetch prices and run the strategy against an equal-weight benchmark."""
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
@@ -14,6 +15,9 @@ from tradingagents.simulation.ledger import Rating, SimResult, simulate
 from tradingagents.simulation.scorecard import build_scorecard
 from tradingagents.simulation.stats import evaluate
 
+MARKET_TZ = ZoneInfo("America/Toronto")  # TSX and New York open together
+MARKET_OPEN = time(9, 30)
+
 
 def results_root(config: dict) -> Path:
     return Path(config["results_dir"]).resolve()
@@ -22,23 +26,54 @@ def results_root(config: dict) -> Path:
 SOURCES = {"forward": ("web", "analyses"), "backtest": ("web", "backtest", "analyses")}
 
 
+def _known_on(data: dict) -> str:
+    """Last day whose open had passed when the rating was saved, never before its trade date."""
+    if data.get("backtest") or not _saved_at(data):
+        return data["trade_date"]  # past-date ratings are saved long after the date they stand for
+    saved = datetime.fromtimestamp(_saved_at(data), MARKET_TZ)
+    day = saved.date() if saved.time() >= MARKET_OPEN else saved.date() - timedelta(days=1)
+    return max(data["trade_date"], day.isoformat())
+
+
+def _saved_at(data: dict) -> float:
+    return data.get("rated_at") or data.get("created_at") or 0.0
+
+
+def _tradeable(analyses: list[dict]) -> list[dict]:
+    """The rating in force at each open: re-runs before the same open collapse into the last one."""
+    out, newest = {}, {}
+    for a in analyses:
+        if a["trade_date"] < newest.get(a["ticker"], ""):
+            continue  # re-rating an old date must not replace a newer view
+        newest[a["ticker"]] = a["trade_date"]
+        out[a["ticker"], a["known_on"]] = a
+    return list(out.values())
+
+
 def load_analyses(config: dict, start: str | None = None, end: str | None = None,
                   source: str = "forward", include_contaminated: bool = False) -> list[dict]:
-    """Analyses the web app saved: forward ones made at the time, or past-date backtest ones."""
+    """Ratings the web app saved, replaced ones included: forward ones, or past-date backtest ones."""
+    folder = results_root(config).joinpath(*SOURCES[source])
+    saved = [json.loads(p.read_text(encoding="utf-8"))
+             for root in (folder, folder.with_name("superseded")) for p in sorted(root.glob("*/*.json"))]
     out = []
-    for path in sorted(results_root(config).joinpath(*SOURCES[source]).glob("*/*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
+    for data in sorted(saved, key=lambda d: (_saved_at(d), d.get("trade_date") or "")):
         day, rating = data.get("trade_date"), (data.get("rating") or "").upper()
         if not day or (start and day < start) or (end and day > end):
             continue
         if data.get("contaminated") and not include_contaminated:
             continue
-        out.append({"ticker": data["ticker"], "trade_date": day, "rating": rating, "forecast": data.get("forecast")})
-    return out
+        out.append({"ticker": data["ticker"], "trade_date": day, "rating": rating, "forecast": data.get("forecast"),
+                    "known_on": _known_on(data)})
+    return _tradeable(out)
+
+
+def _rating(a: dict) -> Rating:
+    return Rating(a["ticker"], a["trade_date"], a["rating"], a["known_on"])
 
 
 def load_ratings(*args, **kwargs) -> list[Rating]:
-    return [Rating(a["ticker"], a["trade_date"], a["rating"]) for a in load_analyses(*args, **kwargs)]
+    return [_rating(a) for a in load_analyses(*args, **kwargs)]
 
 
 def fetch_prices(tickers: list[str], start: str, end: str | None = None) -> dict[str, pd.DataFrame]:
@@ -86,7 +121,7 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
     sim = {**DEFAULT_CONFIG["simulation"], **config.get("simulation", {})}
     cash = float(sim["starting_cash"])
     analyses = load_analyses(config, start, end, source, include_contaminated)
-    ratings = [Rating(a["ticker"], a["trade_date"], a["rating"]) for a in analyses]
+    ratings = [_rating(a) for a in analyses]
     if not ratings:
         hint = ("Run `python -m web.api.backtest` first, or add --include-contaminated."
                 if source == "backtest" else "Run some analyses in the web app first.")

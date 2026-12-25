@@ -1,14 +1,19 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
+from unittest import mock
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 
 from tradingagents.simulation.ledger import Rating, simulate
-from tradingagents.simulation.runner import run_simulation
+from tradingagents.simulation.runner import load_analyses, load_ratings, run_simulation
+from tradingagents.simulation.scorecard import build_scorecard
 from tradingagents.simulation.stats import evaluate, expected_max_sharpe, min_track_record, probabilistic_sharpe
+from web.api import store
 
 WEIGHTS = {"BUY": 1.0, "OVERWEIGHT": 0.5, "HOLD": 0.25, "UNDERWEIGHT": 0.0, "SELL": 0.0}
 
@@ -92,6 +97,74 @@ class RunnerTests(unittest.TestCase):
             self.assertGreater(report["strategy"]["pnl"], report["benchmark"]["pnl"])
             self.assertEqual(report["positions"], {"AAA.TO": 50})
             self.assertTrue((Path(tmp) / "simulation" / "latest.json").exists())
+
+
+def at(text):
+    return datetime.fromisoformat(text).replace(tzinfo=ZoneInfo("America/Toronto")).timestamp()
+
+
+class RatingTimingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.config = {"results_dir": tmp.name}
+        web = Path(tmp.name).resolve() / "web"
+        for name, path in (("ANALYSES", web / "analyses"), ("BACKTEST_ANALYSES", web / "backtest" / "analyses")):
+            patch = mock.patch.object(store, name, path)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def save(self, rating, created, day="2026-01-05", **extra):
+        store.save_analysis({"ticker": "AAA.TO", "trade_date": day, "rating": rating, "created_at": at(created), **extra})
+
+    def known(self, **kwargs):
+        return [(r.rating, r.fill_after) for r in load_ratings(self.config, **kwargs)]
+
+    def test_rating_made_after_the_open_waits_for_the_next_one(self):
+        self.save("BUY", "2026-01-06T09:30")
+        res = simulate(load_ratings(self.config), {"AAA.TO": frame([10, 20, 30], [10, 20, 30])}, 1000, WEIGHTS)
+        self.assertEqual([t["date"] for t in res.trades], ["2026-01-07"])
+
+    def test_rating_made_before_the_open_fills_that_day(self):
+        self.save("BUY", "2026-01-06T09:29")
+        self.assertEqual(self.known(), [("BUY", "2026-01-05")])
+
+    def test_rerun_keeps_the_rating_it_replaced(self):
+        self.save("BUY", "2026-01-05T18:00")
+        self.save("SELL", "2026-01-06T15:00")
+        self.assertEqual(self.known(), [("BUY", "2026-01-05"), ("SELL", "2026-01-06")])
+        self.assertEqual(store.get_analysis("AAA.TO", "2026-01-05")["rating"], "SELL")
+
+    def test_reruns_before_the_same_open_count_once(self):
+        self.save("BUY", "2026-01-05T18:00")
+        self.save("SELL", "2026-01-05T20:00")
+        self.assertEqual(self.known(), [("SELL", "2026-01-05")])
+
+    def test_rerating_an_old_date_does_not_replace_a_newer_view(self):
+        self.save("BUY", "2026-01-12T18:00", day="2026-01-12")
+        self.save("SELL", "2026-01-13T18:00", day="2026-01-05")
+        self.assertEqual(self.known(), [("BUY", "2026-01-12")])
+
+    def test_shared_average_change_dates_the_new_rating(self):
+        forecast = {"expected_pct": 5.0, "volatility_pct": 10.0}
+        self.save("HOLD", "2026-01-05T18:00", forecast=forecast)
+        with mock.patch.object(store.time, "time", return_value=at("2026-01-06T12:00")):
+            store.rerate("2026-01-05")
+        with mock.patch.object(store.time, "time", return_value=at("2026-01-09T12:00")):
+            store.rerate("2026-01-05")  # unchanged, so its date stays
+        self.assertEqual(self.known(), [("HOLD", "2026-01-05"), ("BUY", "2026-01-06")])
+
+    def test_backtest_ratings_keep_their_past_date(self):
+        self.save("BUY", "2026-06-01T12:00", backtest=True)
+        self.assertEqual(self.known(source="backtest"), [("BUY", "2026-01-05")])
+
+    def test_scorecard_measures_from_the_same_open(self):
+        idx = pd.bdate_range("2026-01-05", periods=30)
+        jump = pd.DataFrame({"Open": [100.0, 100.0] + [200.0] * 28, "Close": 200.0, "Dividends": 0.0}, index=idx)
+        flat = pd.DataFrame({"Open": 100.0, "Close": 100.0, "Dividends": 0.0}, index=idx)
+        self.save("BUY", "2026-01-06T15:00")
+        card = build_scorecard(load_analyses(self.config), {"AAA.TO": jump}, {"XIU.TO": flat}, lambda t: "XIU.TO")
+        self.assertEqual(card["rows"][0]["1m"], 0.0)
 
 
 if __name__ == "__main__":
