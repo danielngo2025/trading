@@ -36,6 +36,7 @@ interface ModelChoice {
 }
 
 const MODEL_KEY = "ta.modelChoice";
+const DISMISSED_KEY = "ta.dismissedRun";
 
 type SortKey = "ticker" | "sector" | "market_cap" | "price" | "change_pct" | "rating_order" | "rating_date" | "score" | "forecast_rank";
 const SORT_LABEL: Record<SortKey, string> = {
@@ -55,6 +56,14 @@ const ASCENDING_FIRST: SortKey[] = ["ticker", "sector", "rating_order", "forecas
 function loadChoice(): ModelChoice | null {
   try {
     return JSON.parse(localStorage.getItem(MODEL_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function loadDismissed(): string | null {
+  try {
+    return localStorage.getItem(DISMISSED_KEY);
   } catch {
     return null;
   }
@@ -198,7 +207,11 @@ function totalTokens(run: Run) {
   );
 }
 
-export function ActiveRun({ run, onSelect }: { run: Run; onSelect: (ticker: string) => void }) {
+export function ActiveRun({ run, onSelect, onDismiss }: {
+  run: Run;
+  onSelect: (ticker: string) => void;
+  onDismiss?: () => void;
+}) {
   const qc = useQueryClient();
   const cancel = useMutation({
     mutationFn: () => api.cancelRun(run.id),
@@ -228,6 +241,17 @@ export function ActiveRun({ run, onSelect }: { run: Run; onSelect: (ticker: stri
           <button className={btnGhost} onClick={() => cancel.mutate()} disabled={run.cancel_requested || cancel.isPending}>
             <Square className="h-3 w-3" />
             {run.cancel_requested ? "Stopping after current stock" : "Stop"}
+          </button>
+        )}
+        {!active && onDismiss && (
+          <button
+            type="button"
+            aria-label="Dismiss run result"
+            title="Hide this result. It stays in History."
+            onClick={onDismiss}
+            className="p-1 text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
@@ -282,6 +306,16 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
   const [force, setForce] = useState(false);
   const [reuseFundamentals, setReuseFundamentals] = useState(true);
   const [choice, setChoice] = useState<ModelChoice | null>(null);
+
+  const [dismissed, setDismissed] = useState(loadDismissed);
+  const dismiss = (id: string) => {
+    setDismissed(id);
+    try {
+      localStorage.setItem(DISMISSED_KEY, id);
+    } catch {
+      /* private mode */
+    }
+  };
 
   const models = useQuery({ queryKey: queryKeys.models, queryFn: api.models, staleTime: Infinity });
   useEffect(() => {
@@ -377,6 +411,17 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
       return next;
     });
 
+  const visibleSelected = visible.filter((s) => selected.has(s.ticker)).length;
+  const allSelected = visible.length > 0 && visibleSelected === visible.length;
+  // Only touches the rows on screen, so picks hidden by the sector filter survive.
+  const toggleAll = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      visible.forEach((s) => (allSelected ? next.delete(s.ticker) : next.add(s.ticker)));
+      return next;
+    });
+  const toggleAllLabel = `${allSelected ? "Unselect" : "Select"} all ${visible.length} ${sector === "all" ? "" : `${sector} `}stocks`;
+
   const onAdded = (ticker: string) => {
     setSelected((prev) => new Set(prev).add(ticker));
     setSector("all"); // a sector filter could hide the new row
@@ -388,7 +433,9 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
 
   return (
     <div className="space-y-4">
-      {activeRun && <ActiveRun run={activeRun} onSelect={onSelect} />}
+      {activeRun && activeRun.id !== dismissed && (
+        <ActiveRun run={activeRun} onSelect={onSelect} onDismiss={() => dismiss(activeRun.id)} />
+      )}
 
       <div className="space-y-3">
         <BlockHeading title={universe.data ? `${universe.data.name}${customCount ? ` + ${customCount} added` : ""} · by ${SORT_LABEL[sort.key]}` : "Universe"}>
@@ -473,7 +520,20 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-accent/20 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
-                  <th className="px-3 py-2 w-8" />
+                  <th className="px-3 py-2 w-8 text-left">
+                    <input
+                      type="checkbox"
+                      aria-label={toggleAllLabel}
+                      title={toggleAllLabel}
+                      checked={allSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = visibleSelected > 0 && !allSelected;
+                      }}
+                      onChange={toggleAll}
+                      disabled={visible.length === 0}
+                      className="block"
+                    />
+                  </th>
                   <th className="px-3 py-2 text-left font-medium">#</th>
                   <SortHeader label="Ticker" col="ticker" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium" />
                   <SortHeader label="Sector" col="sector" sort={sort} onSort={onSort} className="px-3 py-2 text-left font-medium hidden lg:table-cell" />

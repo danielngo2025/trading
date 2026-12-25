@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { History as HistoryIcon } from "lucide-react";
+import { ChevronRight, History as HistoryIcon } from "lucide-react";
 import type { Run } from "../api";
-import { RatingBadge, StatusBadge, EmptyState, duration } from "./shared";
+import { StatusBadge, EmptyState, duration } from "./shared";
 import { ActiveRun } from "./RunPanel";
 
 function when(ts: number): string {
@@ -16,26 +16,21 @@ export function History({ runs, onSelect }: { runs: Run[]; onSelect: (ticker: st
   return (
     <div className="border border-border">
       {runs.map((run) => {
-        const done = run.items.filter((i) => i.status === "done");
+        const done = run.items.filter((i) => i.status === "done").length;
         return (
           <div key={run.id} className="border-t border-border first:border-t-0">
             <button
+              aria-expanded={open === run.id}
               onClick={() => setOpen(open === run.id ? null : run.id)}
               className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-accent/30 transition-colors flex-wrap"
             >
-              <span className="text-xs font-mono tabular-nums w-28">{when(run.created_at)}</span>
+              <ChevronRight className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${open === run.id ? "rotate-90" : ""}`} />
+              <span className="text-xs font-mono tabular-nums w-36 whitespace-nowrap">{when(run.created_at)}</span>
               <span className="text-xs text-muted-foreground font-mono">as of {run.trade_date}</span>
               <span className="text-xs text-muted-foreground">
-                {done.length}/{run.items.length} stocks{run.quick ? " · quick" : ""}
+                {done}/{run.items.length} stocks{run.quick ? " · quick" : ""}
               </span>
-              <div className="flex-1 flex gap-1 flex-wrap justify-end">
-                {done.slice(0, 10).map((i) => i.rating && (
-                  <span key={i.ticker} className="inline-flex items-center gap-1 text-[10px] font-mono">
-                    {i.ticker.replace(/\.TO$/, "")}
-                    <RatingBadge rating={i.rating} />
-                  </span>
-                ))}
-              </div>
+              <div className="flex-1" />
               <StatusBadge status={run.status} />
             </button>
             {open === run.id && (
