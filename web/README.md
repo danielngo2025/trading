@@ -34,6 +34,8 @@ The server re-rates every tracked ticker weekly (default Friday 18:00 Toronto, a
 
 Forward ratings fill at the first market open after they were saved, and are scored from that open, so a rating made during the day waits for the next session. A re-run moves the rating it replaces to `results/web/superseded/`, and the simulation still trades it for the opens it was in force.
 
+Slots are split between the stocks rated so far, and every holding is resized when a new stock joins. Buy-and-hold keeps equal money in the same stocks from their first rating. The report also compares the strategy with the same share of the account spread evenly over those stocks, which separates stock picking from holding cash. The live-trading gate still uses the buy-and-hold verdict.
+
 Backtest mode hides the live fundamentals snapshot and prices each run at that day's close. yfinance news only reaches back a few weeks, and without `--knowledge-cutoff` every past date counts as contaminated (the model may know what happened).
 
 ## How ratings are made

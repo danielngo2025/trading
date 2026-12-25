@@ -22,6 +22,8 @@ class Rating:
 class SimResult:
     equity: pd.Series  # daily close equity, indexed by date
     returns: pd.Series  # daily returns, first one measured from starting cash
+    invested: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # share of equity in stocks each day
+    slots: int = 0
     trades: list[dict] = field(default_factory=list)
     positions: dict[str, int] = field(default_factory=dict)
     cash: float = 0.0
@@ -73,11 +75,12 @@ def simulate(
         empty = pd.Series(dtype=float)
         return SimResult(empty, empty, cash=starting_cash, pending=pending, skipped=skipped)
 
-    slots = universe_size or len({r.ticker for r in ratings})
     start = min(orders)
     calendar = sorted({d for f in prices.values() for d in f.index if d >= start})
     cash, shares = float(starting_cash), {}
-    trades, equity = [], {}
+    current: dict[str, Rating] = {}
+    slots = universe_size or 0
+    trades, equity, invested = [], {}, {}
     dividends = costs = 0.0
     rate = cost_bps / 10_000
 
@@ -90,12 +93,20 @@ def simulate(
                 dividends += paid
 
         todays = orders.get(day, {})
+        invested[day] = 1 - cash / equity[max(equity)] if equity else 0.0
         if todays:
-            opens = {t: _price(prices[t], day, "Open") for t in set(shares) | set(todays)}
+            known = len(current)
+            current.update(todays)
+            due = todays
+            if not universe_size and len(current) > known:
+                # New stocks shrink every slot, so resize the rest too instead of starving the newcomers.
+                slots = len(current)
+                due = {t: r for t, r in current.items() if t in todays or day in prices[t].index}
+            opens = {t: _price(prices[t], day, "Open") for t in set(shares) | set(due)}
             value = cash + sum(n * (opens[t] or 0.0) for t, n in shares.items())
             slot = value / slots
             plan = []
-            for ticker, r in todays.items():
+            for ticker, r in due.items():
                 price = opens[ticker]
                 if not price:
                     skipped.append({**r.__dict__, "reason": "no price on fill day"})
@@ -106,7 +117,7 @@ def simulate(
                 if delta > 0:
                     delta = min(delta, math.floor(cash / (price * (1 + rate))))
                 if delta == 0:
-                    if rating_weights[r.rating] > 0 and not shares.get(ticker):
+                    if ticker in todays and rating_weights[r.rating] > 0 and not shares.get(ticker):
                         skipped.append({**r.__dict__, "reason": f"slot too small for one share at {price:,.2f}"})
                     continue
                 cost = abs(delta) * price * rate
@@ -118,6 +129,8 @@ def simulate(
                     "rating_date": r.date, "side": "BUY" if delta > 0 else "SELL",
                     "shares": abs(delta), "price": round(price, 4), "cost": round(cost, 2),
                 })
+            held_value = sum(n * (opens[t] or 0.0) for t, n in shares.items())
+            invested[day] = held_value / (held_value + cash)
 
         equity[day] = cash + sum(n * (_price(prices[t], day, "Close") or 0.0) for t, n in shares.items())
 
@@ -125,7 +138,7 @@ def simulate(
     returns = pd.concat([pd.Series([starting_cash]), curve.reset_index(drop=True)]).pct_change().dropna()
     returns.index = curve.index
     return SimResult(
-        equity=curve, returns=returns, trades=trades,
+        equity=curve, returns=returns, invested=pd.Series(invested), slots=slots, trades=trades,
         positions={t: n for t, n in shares.items() if n}, cash=cash,
         dividends=dividends, costs=costs, pending=pending, skipped=skipped,
     )

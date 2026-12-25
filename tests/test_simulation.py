@@ -59,6 +59,26 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(res.cash, 1000)
 
 
+    def test_slots_count_only_stocks_rated_so_far(self):
+        prices = {"AAA": frame([10, 10, 10], [10, 10, 10]), "BBB": frame([10, 10, 10], [10, 10, 10])}
+        ratings = [Rating("AAA", "2026-01-04", "BUY"), Rating("BBB", "2026-01-06", "BUY")]
+        res = simulate(ratings, prices, 1000, WEIGHTS)
+        self.assertEqual([(t["ticker"], t["side"], t["shares"]) for t in res.trades],
+                         [("AAA", "BUY", 100), ("AAA", "SELL", 50), ("BBB", "BUY", 50)])
+        self.assertEqual(res.slots, 2)
+
+    def test_fixed_universe_size_never_resizes(self):
+        prices = {"AAA": frame([10, 10, 10], [10, 10, 10]), "BBB": frame([10, 10, 10], [10, 10, 10])}
+        ratings = [Rating("AAA", "2026-01-04", "BUY"), Rating("BBB", "2026-01-06", "BUY")]
+        res = simulate(ratings, prices, 1000, WEIGHTS, universe_size=4)
+        self.assertEqual(res.positions, {"AAA": 25, "BBB": 25})
+        self.assertEqual(len(res.trades), 2)
+
+    def test_invested_share_follows_fills_then_prices(self):
+        res = simulate([Rating("AAA", "2026-01-04", "OVERWEIGHT")], {"AAA": frame([10, 20, 20], [20, 20, 20])},
+                       1000, WEIGHTS)
+        self.assertEqual([round(v, 3) for v in res.invested], [0.5, 0.667, 0.667])
+
     def test_unaffordable_share_is_reported(self):
         prices = {"AAA": frame([2000, 2000], [2000, 2000]), "BBB": frame([10, 10], [10, 10])}
         ratings = [Rating("AAA", "2026-01-04", "HOLD"), Rating("BBB", "2026-01-04", "SELL")]
@@ -97,6 +117,32 @@ class RunnerTests(unittest.TestCase):
             self.assertGreater(report["strategy"]["pnl"], report["benchmark"]["pnl"])
             self.assertEqual(report["positions"], {"AAA.TO": 50})
             self.assertTrue((Path(tmp) / "simulation" / "latest.json").exists())
+
+    def report(self, saved, prices):
+        with tempfile.TemporaryDirectory() as tmp:
+            for ticker, day, rating in saved:
+                folder = Path(tmp) / "web" / "analyses" / ticker
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / f"{day}.json").write_text(json.dumps({"ticker": ticker, "trade_date": day, "rating": rating}))
+            return run_simulation({"results_dir": tmp, "simulation": {"starting_cash": 10000, "cost_bps": 0}}, prices=prices)
+
+    def test_holding_cash_in_a_falling_market_is_not_picking(self):
+        fall = [100, 90, 80]
+        report = self.report([(t, "2026-01-04", "HOLD") for t in ("AAA.TO", "BBB.TO")],
+                             {t: frame(fall, fall) for t in ("AAA.TO", "BBB.TO")})
+        self.assertGreater(report["strategy"]["pnl"], report["benchmark"]["pnl"])
+        self.assertAlmostEqual(report["strategy"]["pnl"], report["matched"]["pnl"])
+
+    def test_picking_the_better_stock_beats_the_same_cash(self):
+        report = self.report([("AAA.TO", "2026-01-04", "BUY"), ("BBB.TO", "2026-01-04", "SELL")],
+                             {"AAA.TO": frame([10, 11], [10, 12]), "BBB.TO": frame([10, 9], [10, 8])})
+        self.assertGreater(report["strategy"]["pnl"], report["matched"]["pnl"])
+
+    def test_buy_and_hold_waits_for_each_first_rating(self):
+        report = self.report([("AAA.TO", "2026-01-04", "HOLD"), ("BBB.TO", "2026-01-06", "HOLD")],
+                             {"AAA.TO": frame([10] * 4, [10] * 4), "BBB.TO": frame([10, 20, 40, 40], [10, 20, 40, 40])})
+        self.assertEqual(report["benchmark"]["pnl"], 0)
+        self.assertEqual(report["settings"]["universe_size"], 2)
 
 
 def at(text):

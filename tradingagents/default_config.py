@@ -58,7 +58,7 @@ DEFAULT_CONFIG = {
         # Share of each ticker's slot (equity / number of tickers) to hold per rating
         "rating_weights": {"BUY": 1.0, "OVERWEIGHT": 0.75, "HOLD": 0.5, "UNDERWEIGHT": 0.25, "SELL": 0.0},
         "cost_bps": 10.0,  # per side, on traded value
-        "universe_size": None,  # None = number of tickers that have ratings
+        "universe_size": None,  # None = number of tickers rated so far
     },
     # Interactive Brokers execution (`tradingagents trade`); paper account unless live is enabled here
     "live": {

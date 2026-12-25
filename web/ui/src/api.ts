@@ -282,6 +282,8 @@ export interface Simulation {
   strategy: SimSide;
   benchmark: SimSide | null;
   excess: SimStats | null;
+  matched: { pnl: number; stats: SimStats } | null;
+  picking: SimStats | null;
   scorecard: Scorecard;
   holdings: SimHolding[];
   cash: number;
