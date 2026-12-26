@@ -29,14 +29,16 @@ SOURCES = {"forward": ("web", "analyses"), "backtest": ("web", "backtest", "anal
 
 def _known_on(data: dict) -> str:
     """Last day whose open had passed when the rating was saved, never before its trade date."""
-    if data.get("backtest") or not _saved_at(data):
-        return data["trade_date"]  # past-date ratings are saved long after the date they stand for
+    if not _saved_at(data):
+        return data["trade_date"]
     saved = datetime.fromtimestamp(_saved_at(data), MARKET_TZ)
     day = saved.date() if saved.time() >= MARKET_OPEN else saved.date() - timedelta(days=1)
     return max(data["trade_date"], day.isoformat())
 
 
 def _saved_at(data: dict) -> float:
+    if data.get("backtest"):
+        return 0.0  # saved long after the date it stands for, and in any order
     return data.get("rated_at") or data.get("created_at") or 0.0
 
 
