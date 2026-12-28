@@ -274,6 +274,14 @@ export interface Scorecard {
   summary: Record<"forecast" | "earlier", Record<ScoreHorizon, ScoreSummary>>;
 }
 
+export type RankMethod = "forecast" | "calm" | "momentum_3m" | "momentum_12m";
+
+export interface RuleScores {
+  ratings: number;
+  dates: number;
+  scores: Record<RankMethod, number | null>;
+}
+
 export interface Simulation {
   error?: string;
   generated: string;
@@ -285,6 +293,7 @@ export interface Simulation {
   matched: { pnl: number; stats: SimStats } | null;
   picking: SimStats | null;
   scorecard: Scorecard;
+  rules: Record<ScoreHorizon, RuleScores>;
   holdings: SimHolding[];
   cash: number;
   trades: SimTrade[];

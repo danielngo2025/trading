@@ -11,6 +11,7 @@ import yfinance as yf
 
 from tradingagents.agents.utils.forecast import benchmark_for
 from tradingagents.default_config import DEFAULT_CONFIG
+from tradingagents.simulation.baselines import compare_rules
 from tradingagents.simulation.fx import USD_CAD, currency_for, to_cad
 from tradingagents.simulation.ledger import Rating, SimResult, simulate
 from tradingagents.simulation.scorecard import build_scorecard
@@ -18,6 +19,7 @@ from tradingagents.simulation.stats import evaluate
 
 MARKET_TZ = ZoneInfo("America/Toronto")  # TSX and New York open together
 MARKET_OPEN = time(9, 30)
+RULE_HISTORY_DAYS = 400  # calendar days before the first rating; the simple rules look back a year
 
 
 def results_root(config: dict) -> Path:
@@ -132,8 +134,10 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
 
     tickers = sorted({r.ticker for r in ratings})
     first = min(r.date for r in ratings)
+    history = prices
     if prices is None:
-        prices = fetch_prices(tickers, first, end)
+        history = fetch_prices(tickers, (date.fromisoformat(first) - timedelta(days=RULE_HISTORY_DAYS)).isoformat(), end)
+        prices = {t: f.loc[first:] for t, f in history.items() if len(f.loc[first:])}
         index_prices = fetch_prices(sorted({benchmark_for(t) for t in tickers}), first, end)
         if any(currency_for(t) == "USD" for t in prices):
             week_before = (date.fromisoformat(first) - timedelta(days=7)).isoformat()
@@ -154,6 +158,7 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
         # Same stocks and same share invested, spread evenly: what is left is stock picking, not holding cash.
         matched = benchmark.returns * strategy.invested
 
+    scorecard = build_scorecard(analyses, listed_prices, index_prices or {}, benchmark_for)
     curve = pd.DataFrame({"strategy": strategy.equity})
     if benchmark is not None:
         curve["benchmark"] = benchmark.equity
@@ -169,7 +174,8 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
         "picking": evaluate(strategy.returns - matched, n_trials) if benchmark else None,
         "positions": strategy.positions,
         "holdings": _holdings(strategy, prices, ratings),
-        "scorecard": build_scorecard(analyses, listed_prices, index_prices or {}, benchmark_for),
+        "scorecard": scorecard,
+        "rules": compare_rules(scorecard["rows"], history),
         "cash": strategy.cash,
         "trades": strategy.trades,
         "pending": [r.__dict__ for r in strategy.pending],

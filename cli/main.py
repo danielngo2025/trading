@@ -1367,6 +1367,16 @@ def simulate(
         console.print(f"\n[bold]{question} {result['verdict'].upper()}[/bold]")
         for reason in result["reasons"]:
             console.print(f"  - {reason}")
+    if any(h["scores"]["forecast"] is not None for h in report["rules"].values()):
+        rules = Table(title="Ranking score: 1 perfect, 0 chance, below 0 backwards", box=box.SIMPLE_HEAD)
+        rules.add_column("Ranked by")
+        for horizon, h in report["rules"].items():
+            rules.add_column(f"{horizon} ({h['ratings']} ratings, {h['dates']} dates)", justify="right")
+        for key, label in [("forecast", "AI forecast"), ("calm", "Calmest stocks"),
+                           ("momentum_3m", "3-month momentum"), ("momentum_12m", "12-month momentum")]:
+            scores = [h["scores"][key] for h in report["rules"].values()]
+            rules.add_row(label, *("-" if s is None else f"{s:+.2f}" for s in scores))
+        console.print(rules)
     if include_contaminated:
         console.print("[yellow]Includes dates the model may remember: treat this as an upper bound.[/yellow]")
     console.print(f"[dim]Paper money only. Saved to {report['saved_to']}[/dim]")

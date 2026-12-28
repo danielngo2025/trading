@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, LineChart, Play, RefreshCw } from "lucide-react";
 import {
   api, queryKeys,
-  type EquityPoint, type Rating, type Schedule, type Scorecard as Score, type SimSide, type SimSource, type SimStats, type Simulation as Sim,
+  type EquityPoint, type RankMethod, type Rating, type Schedule, type Scorecard as Score, type SimSide, type SimSource, type SimStats, type Simulation as Sim,
 } from "../api";
 import { Legend, Panel, domainOf, useWidth, type Series } from "./Charts";
 import {
@@ -191,6 +191,50 @@ function ScoreTable({ title, group }: { title: string; group: Score["summary"]["
   );
 }
 
+const METHODS: { key: RankMethod; label: string; help?: string }[] = [
+  { key: "forecast", label: "AI forecast" },
+  { key: "calm", label: "Calmest stocks", help: TERMS.ruleCalm },
+  { key: "momentum_3m", label: "3-month momentum", help: TERMS.ruleMomentum3m },
+  { key: "momentum_12m", label: "12-month momentum", help: TERMS.ruleMomentum12m },
+];
+const FEW_DATES = 10;
+
+function RulesTable({ rules }: { rules: Sim["rules"] }) {
+  const { "1m": month, "3m": quarter } = rules;
+  if (month.scores.forecast == null && quarter.scores.forecast == null) {
+    return <p className="text-xs text-muted-foreground">Not enough finished forecasts to compare yet.</p>;
+  }
+  const cell = (score: number | null) => (
+    <td className={`px-3 py-1.5 text-right ${changeColor(score)}`}>{score == null ? "—" : score.toFixed(2)}</td>
+  );
+  return (
+    <div className="border border-border overflow-x-auto">
+      <table className="w-full text-xs tabular-nums">
+        <thead className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+          <tr className="border-b border-border">
+            <th className="text-left px-3 py-2">Ranked by</th>
+            <th className="text-right px-3 py-2">1 month score</th>
+            <th className="text-right px-3 py-2">3 month score</th>
+          </tr>
+        </thead>
+        <tbody>
+          {METHODS.map((m) => (
+            <tr key={m.key} className={`border-t border-border first:border-t-0 ${m.key === "forecast" ? "font-medium" : ""}`}>
+              <td className="px-3 py-1.5"><span className="inline-flex items-center">{m.label}{m.help && <InfoTip text={m.help} />}</span></td>
+              {cell(month.scores[m.key])}
+              {cell(quarter.scores[m.key])}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+        1 month: {month.ratings} ratings on {month.dates} dates. 3 months: {quarter.ratings} on {quarter.dates}.
+        {Math.max(month.dates, quarter.dates) < FEW_DATES && " With so few dates, the differences can easily be luck."}
+      </p>
+    </div>
+  );
+}
+
 function SchedulePanel() {
   const qc = useQueryClient();
   const schedule = useQuery({ queryKey: queryKeys.schedule, queryFn: api.schedule });
@@ -311,6 +355,11 @@ export function Simulation() {
             <BlockHeading title="Were the ratings right?" help={TERMS.scorecard} />
             <ScoreTable title="Forecast ratings" group={data.scorecard.summary.forecast} />
             <ScoreTable title="Earlier ratings (no forecast)" group={data.scorecard.summary.earlier} />
+          </div>
+
+          <div className="space-y-2">
+            <BlockHeading title="Does the AI beat simple rules?" help={TERMS.rules} />
+            <RulesTable rules={data.rules} />
           </div>
 
           <div className="space-y-2">
