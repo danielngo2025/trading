@@ -71,6 +71,8 @@ The simulation's cash is Canadian dollars: US prices and dividends are converted
 
 The Simulation page scores every rating against the index after 1 and 3 months. Ratings made before forecasts existed are averaged separately.
 
+It also ranks the same stocks on the same dates with three price-only rules (calmest over 3 months, 3-month momentum, 12-month momentum without the latest month) and scores them next to the AI's forecasts. Scores compare stocks rated on the same date, so a rising market doesn't count as skill. If a free rule scores as well as the AI, the ratings aren't adding much.
+
 ## Trading through Interactive Brokers
 
 ```bash
