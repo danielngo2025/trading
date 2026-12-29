@@ -28,7 +28,7 @@ export const TERMS = {
   vsBuyHold: "Strategy profit minus buy & hold profit. Positive means trading on the ratings did better than doing nothing.",
   verdict: "A statistics check on whether the lead over buy & hold is likely skill or just luck. It needs at least 60 trading days before it can say the edge looks real.",
   vsMatched: "Strategy profit minus the profit from investing the same share of the account, spread evenly over the same stocks. Holding cash helps both equally, so a lead here comes from picking stocks.",
-  picking: "The same luck-or-skill check, against the same amount invested evenly. This is the better test of the ratings: a strategy that mostly holds cash beats buy & hold whenever the market falls.",
+  picking: "The same luck-or-skill check, against the same amount invested evenly. This is the better test of the ratings: a strategy that mostly holds cash beats buy & hold whenever the market falls. A good result is also tested against the same ratings dealt to random stocks 200 times; if luck does as well too often, the verdict drops.",
   forward: "Forward: ratings made on the day itself, so the AI couldn't know what happened next. The honest test.",
   backtest: "Backtest: ratings made later for past dates. Faster to collect, but the AI may remember what actually happened.",
   contaminated: "Dates before the AI's training cutoff. It may already know how those stocks moved, so results there look better than they should.",

@@ -15,6 +15,7 @@ from tradingagents.simulation.baselines import compare_rules
 from tradingagents.simulation.fx import USD_CAD, currency_for, to_cad
 from tradingagents.simulation.ledger import Rating, SimResult, simulate
 from tradingagents.simulation.scorecard import build_scorecard
+from tradingagents.simulation.shuffle import challenge
 from tradingagents.simulation.stats import evaluate
 
 MARKET_TZ = ZoneInfo("America/Toronto")  # TSX and New York open together
@@ -144,9 +145,13 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
             usd_cad = fetch_prices([USD_CAD], week_before, end).get(USD_CAD)
     # The scorecard compares each stock with its own index, so it keeps the listed currency.
     listed_prices, prices = prices, to_cad(prices, usd_cad)
-    strategy = simulate(ratings, prices, cash, sim["rating_weights"], sim["cost_bps"], sim["universe_size"])
 
-    benchmark = matched = None
+    def trade(rs: list[Rating]) -> SimResult:
+        return simulate(rs, prices, cash, sim["rating_weights"], sim["cost_bps"], sim["universe_size"])
+
+    strategy = trade(ratings)
+
+    benchmark = matched = picking = None
     if len(strategy.equity):
         # Hold every stock equally from its first rating, so neither side knows which stocks come later.
         first_rated = {}
@@ -157,6 +162,12 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
                              sim["universe_size"])
         # Same stocks and same share invested, spread evenly: what is left is stock picking, not holding cash.
         matched = benchmark.returns * strategy.invested
+
+        def picked(result: SimResult) -> pd.Series:
+            return result.returns - benchmark.returns * result.invested
+
+        picking = challenge(evaluate(picked(strategy), n_trials), ratings,
+                            lambda rs: float((1 + picked(trade(rs))).prod() - 1))
 
     scorecard = build_scorecard(analyses, listed_prices, index_prices or {}, benchmark_for)
     curve = pd.DataFrame({"strategy": strategy.equity})
@@ -171,7 +182,7 @@ def run_simulation(config: dict | None = None, start: str | None = None, end: st
         "benchmark": _summary(benchmark, cash, 1) if benchmark else None,
         "excess": evaluate(strategy.returns - benchmark.returns, n_trials) if benchmark else None,
         "matched": {"pnl": cash * float((1 + matched).prod() - 1), "stats": evaluate(matched)} if benchmark else None,
-        "picking": evaluate(strategy.returns - matched, n_trials) if benchmark else None,
+        "picking": picking,
         "positions": strategy.positions,
         "holdings": _holdings(strategy, prices, ratings),
         "scorecard": scorecard,
