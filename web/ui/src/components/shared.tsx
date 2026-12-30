@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Info, type LucideIcon } from "lucide-react";
-import type { ItemStatus, Rating } from "../api";
+import type { ItemStatus, Rating, StockMarket } from "../api";
 import { RATING_HELP } from "../glossary";
 
 export const RATING_LABELS: Record<Rating, string> = {
@@ -11,6 +11,31 @@ export const RATING_LABELS: Record<Rating, string> = {
   SELL: "Sell",
   UNKNOWN: "Unclear",
 };
+
+export const MARKET_NAME: Record<StockMarket, string> = { CA: "Canada", US: "United States" };
+
+/** Yahoo marks TSX and TSXV tickers with a suffix; US ones have none. */
+export const marketOf = (ticker: string): StockMarket => (/\.(TO|V)$/.test(ticker) ? "CA" : "US");
+
+/** The chosen market, remembered in this browser under `key`. */
+export function useMarket(key: string): [StockMarket, (next: StockMarket) => void] {
+  const [market, setMarket] = useState<StockMarket>(() => {
+    try {
+      return localStorage.getItem(key) === "US" ? "US" : "CA";
+    } catch {
+      return "CA";
+    }
+  });
+  const change = (next: StockMarket) => {
+    setMarket(next);
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      /* private mode */
+    }
+  };
+  return [market, change];
+}
 
 const RATING_CLASSES: Record<Rating, string> = {
   BUY: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",

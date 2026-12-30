@@ -104,9 +104,9 @@ class AccountTests(unittest.TestCase):
         self.evening = datetime(2026, 1, 5, 18, 0, tzinfo=MARKET_TZ)
         self.midday = datetime(2026, 1, 5, 12, 0, tzinfo=MARKET_TZ)
 
-    def place(self, *orders, now=None):
+    def place(self, *orders, now=None, market="CA"):
         return paper.place_orders([dict(ticker=t, side=s, **{"amount" if s == "BUY" else "shares": n})
-                                   for t, s, n in orders], now or self.evening)
+                                   for t, s, n in orders], market, now or self.evening)
 
     def test_pending_buys_reserve_cash_and_can_be_cancelled(self):
         report = self.place(("A.TO", "BUY", 60_000))
@@ -129,7 +129,7 @@ class AccountTests(unittest.TestCase):
 
     def test_us_quote_is_converted_to_cad(self):
         self.quote = (2.0, self.midday)
-        self.assertEqual(self.place(("AAPL", "BUY", 100), now=self.midday)["trades"][0]["price"], 4)
+        self.assertEqual(self.place(("AAPL", "BUY", 100), now=self.midday, market="US")["trades"][0]["price"], 4)
 
     def test_cannot_cancel_after_the_fill_even_with_cached_prices(self):
         order = self.place(("A.TO", "BUY", 1000))["pending"][0]
@@ -143,6 +143,20 @@ class AccountTests(unittest.TestCase):
         self.place(("A.TO", "SELL", shares))
         with self.assertRaisesRegex(ValueError, "at most 0"):
             self.place(("A.TO", "SELL", 1))
+
+    def test_markets_keep_separate_cash_and_trades(self):
+        self.place(("A.TO", "BUY", 60_000))
+        order = self.place(("AAPL", "BUY", 70_000), market="US")["pending"][0]
+        self.assertEqual([paper.get_account(m)["available_cash"] for m in ("CA", "US")], [40_000, 30_000])
+        with self.assertRaises(LookupError):
+            paper.cancel_order(order["id"], "CA")
+        paper.reset(5000, "US")
+        self.assertEqual([paper.get_account(m)["available_cash"] for m in ("CA", "US")], [40_000, 5000])
+
+    def test_a_stock_only_trades_in_its_own_market(self):
+        for ticker, market in (("AAPL", "CA"), ("A.TO", "US")):
+            with self.assertRaisesRegex(ValueError, "can't be bought"):
+                self.place((ticker, "BUY", 100), market=market)
 
     def test_reset_archives_the_old_account(self):
         self.place(("A.TO", "BUY", 1000))

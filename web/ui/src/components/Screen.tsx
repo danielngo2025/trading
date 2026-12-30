@@ -4,6 +4,7 @@ import { AlertTriangle, ListFilter, TrendingUp } from "lucide-react";
 import { api, queryKeys, type AnalysisSummary, type Rating, type StockMarket } from "../api";
 import {
   EmptyState,
+  MARKET_NAME,
   Notice,
   RATING_ORDER,
   RatingBadge,
@@ -15,11 +16,13 @@ import {
   changeColor,
   daysSince,
   duration,
+  marketOf,
   nextSort,
   price,
   signed,
   sortRows,
   Tip,
+  useMarket,
   type Sort,
 } from "./shared";
 import { RATING_SCALE, TERMS } from "../glossary";
@@ -49,20 +52,6 @@ const SORT_VALUE: Record<SortKey, (a: ScreenRow) => string | number | null | und
   change_pct: (a) => a.quote.change_pct,
   trade_date: (a) => a.trade_date,
 };
-
-const MARKET_KEY = "ta.screenMarket";
-const MARKET_NAME: Record<StockMarket, string> = { CA: "Canada", US: "United States" };
-
-/** Yahoo marks TSX and TSXV tickers with a suffix; US ones have none. */
-const marketOf = (ticker: string): StockMarket => (/\.(TO|V)$/.test(ticker) ? "CA" : "US");
-
-function loadMarket(): StockMarket {
-  try {
-    return localStorage.getItem(MARKET_KEY) === "US" ? "US" : "CA";
-  } catch {
-    return "CA";
-  }
-}
 
 // Analyses older than this describe a market that has moved on.
 const STALE_DAYS = 7;
@@ -125,15 +114,10 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const { data, isLoading } = useQuery({ queryKey: queryKeys.analyses, queryFn: api.analyses });
   const [sector, setSector] = useState("all");
-  const [market, setMarket] = useState(loadMarket);
+  const [market, setMarket] = useMarket("ta.screenMarket");
   const changeMarket = (next: StockMarket) => {
     setMarket(next);
     setSector("all"); // the other market may not have this sector
-    try {
-      localStorage.setItem(MARKET_KEY, next);
-    } catch {
-      /* private mode */
-    }
   };
   const [sort, setSort] = useState<Sort<SortKey>>({ key: "rating", desc: false });
   // Ratings don't store a sector; the Run lists have it.

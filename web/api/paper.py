@@ -1,10 +1,11 @@
-"""The user's paper account: stores hand-placed orders and values them on Yahoo prices."""
+"""The user's paper accounts, one per market: stores hand-placed orders and values them on Yahoo prices."""
 
 import threading
 import time
 import uuid
 from dataclasses import fields
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
 import yfinance as yf
@@ -17,7 +18,9 @@ from tradingagents.simulation.runner import MARKET_OPEN, MARKET_TZ, fetch_prices
 from web.api import store
 from web.api.watch import market_open
 
-STATE = store.ROOT / "paper.json"
+STATE = store.ROOT / "paper.json"  # Canada; the US account sits next to it
+MARKETS = {"CAD": "CA", "USD": "US"}
+MARKET_NAME = {"CA": "Canadian", "US": "US"}
 ARCHIVE = store.ROOT / "paper_archive"
 PRICE_TTL = 5 * 60
 LIVE_MAX_AGE_MIN = 30  # Yahoo's TSX quotes run about 15 minutes late; older means the market is shut
@@ -26,8 +29,12 @@ _lock = threading.RLock()
 _price_cache: dict[tuple, tuple[float, dict]] = {}
 
 
-def _load() -> dict:
-    return store._read(STATE) or {
+def _path(market: str) -> Path:
+    return STATE if market == "CA" else STATE.with_name("paper_us.json")
+
+
+def _load(market: str) -> dict:
+    return store._read(_path(market)) or {
         "starting_cash": float(DEFAULT_CONFIG["simulation"]["starting_cash"]), "created_at": time.time(), "orders": []}
 
 
@@ -45,7 +52,8 @@ def _prices(tickers: set[str], start: str, refresh: bool = False) -> dict[str, p
         raise RuntimeError(f"no prices for {', '.join(missing)}")
     rate = fetch_prices([USD_CAD], since).get(USD_CAD) if any(currency_for(s) == "USD" for s in symbols) else None
     out = to_cad(frames, rate)
-    _price_cache.clear()
+    for old in [k for k, (at, _) in _price_cache.items() if time.time() - at >= PRICE_TTL]:
+        del _price_cache[old]
     _price_cache[key] = (time.time(), out)
     return out
 
@@ -80,7 +88,7 @@ def _order(raw: dict) -> PaperOrder:
     return PaperOrder(**{f.name: raw.get(f.name) for f in fields(PaperOrder)})
 
 
-def _report(state: dict, refresh: bool = False) -> dict:
+def _report(state: dict, market: str, refresh: bool = False) -> dict:
     orders, cost_bps = state["orders"], DEFAULT_CONFIG["simulation"]["cost_bps"]
     prices = _prices({o["ticker"] for o in orders}, min(o["fill_after"] for o in orders), refresh) if orders else {}
     report = replay([_order(o) for o in orders], prices, benchmark_for, state["starting_cash"], cost_bps)
@@ -95,13 +103,13 @@ def _report(state: dict, refresh: bool = False) -> dict:
         p["available"] = max(p["shares"] - selling, 0)
         bought = [t for t in report["trades"] if t["ticker"] == p["ticker"] and t["side"] == "BUY"][-1]
         p |= {"company": bought["company"], "bought_rating": bought["rating"], "bought_on": bought["date"]}
-    return {**report, "starting_cash": state["starting_cash"], "cost_bps": cost_bps, "reserved": reserved,
+    return {**report, "market": market, "starting_cash": state["starting_cash"], "cost_bps": cost_bps, "reserved": reserved,
             "available_cash": report["cash"] - reserved}
 
 
-def get_account(refresh: bool = False) -> dict:
+def get_account(market: str = "CA", refresh: bool = False) -> dict:
     with _lock:
-        return _report(_load(), refresh)
+        return _report(_load(market), market, refresh)
 
 
 def _new_order(raw: dict, now: datetime) -> dict:
@@ -121,17 +129,19 @@ def _new_order(raw: dict, now: datetime) -> dict:
     return order
 
 
-def place_orders(raws: list[dict], now: datetime | None = None) -> dict:
+def place_orders(raws: list[dict], market: str = "CA", now: datetime | None = None) -> dict:
     """Places all the orders or, when any is invalid, none of them (ValueError)."""
     now = now or datetime.now(MARKET_TZ)
     with _lock:
-        state = _load()
-        before = _report(state)
+        state = _load(market)
+        before = _report(state, market)
         cash = before["available_cash"]
         shares = {p["ticker"]: p["available"] for p in before["positions"]}
         added = []
         for raw in raws:
             if raw["side"] == "BUY":
+                if MARKETS[currency_for(raw["ticker"])] != market:
+                    raise ValueError(f"{raw['ticker']} can't be bought in the {MARKET_NAME[market]} account")
                 if not raw.get("amount"):
                     raise ValueError(f"Enter an amount for {raw['ticker']}")
                 cash -= raw["amount"]
@@ -153,30 +163,30 @@ def place_orders(raws: list[dict], now: datetime | None = None) -> dict:
             price = o.get("price") or float(prices[o["ticker"]]["Close"].dropna().iloc[-1])
             if o["side"] == "BUY" and not buy_shares(o["amount"], price, before["cost_bps"]):
                 raise ValueError(f"${o['amount']:,.2f} is less than one {o['ticker']} share (${price:,.2f} CAD)")
-        report = _report(state)
-        store._write(STATE, state)
+        report = _report(state, market)
+        store._write(_path(market), state)
         return report
 
 
-def cancel_order(order_id: str) -> dict:
+def cancel_order(order_id: str, market: str = "CA") -> dict:
     """LookupError when unknown, ValueError when it has already traded."""
     with _lock:
-        state = _load()
+        state = _load(market)
         if all(o["id"] != order_id for o in state["orders"]):
             raise LookupError("Order not found")
         # Fresh prices, so an order that just filled can't be taken back.
-        if all(o["id"] != order_id for o in _report(state, refresh=True)["pending"]):
+        if all(o["id"] != order_id for o in _report(state, market, refresh=True)["pending"]):
             raise ValueError("That order has already traded")
         state["orders"] = [o for o in state["orders"] if o["id"] != order_id]
-        store._write(STATE, state)
-        return _report(state)
+        store._write(_path(market), state)
+        return _report(state, market)
 
 
-def reset(starting_cash: float) -> dict:
+def reset(starting_cash: float, market: str = "CA") -> dict:
     with _lock:
-        old = _load()
+        old = _load(market)
         if old["orders"]:
-            store._write(ARCHIVE / f"{int(time.time() * 1000)}.json", old)
+            store._write(ARCHIVE / f"{market.lower()}-{int(time.time() * 1000)}.json", old)
         state = {"starting_cash": starting_cash, "created_at": time.time(), "orders": []}
-        store._write(STATE, state)
-        return _report(state)
+        store._write(_path(market), state)
+        return _report(state, market)
