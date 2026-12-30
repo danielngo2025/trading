@@ -40,12 +40,12 @@ Backtest mode hides the live fundamentals snapshot, global news and insider trad
 
 ## Paper trading your own picks
 
-The Paper trading tab is a pretend account where you choose the trades: tick rated stocks, set the Canadian dollars per stock, and buy; sell any time. It starts with $100,000 and has its own settings, separate from the Simulation page, which trades every rating by itself.
+The Paper trading tab has two pretend accounts, Canada and US, so you can see which market does better. You choose the trades: tick rated stocks, set the Canadian dollars per stock, and buy; sell any time. Each starts with $100,000 Canadian and has its own settings, separate from the Simulation page, which trades every rating by itself.
 
 - With a quote under 30 minutes old in market hours, an order fills at that price. Otherwise it waits for the next open and can be cancelled until then.
 - Buys are whole shares. Each trade pays `simulation.cost_bps`, dividends go to cash, splits are handled, and US stocks are converted to Canadian dollars.
 - "Index instead" puts the same money into XIU or SPY at the same moments. The 1-month result is fixed one month after the first trade.
-- Orders live in `results/web/paper.json`; starting over moves them to `results/web/paper_archive/`.
+- Orders live in `results/web/paper.json` (Canada) and `results/web/paper_us.json`; starting over moves them to `results/web/paper_archive/`.
 
 ## How ratings are made
 

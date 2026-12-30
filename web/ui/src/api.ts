@@ -363,6 +363,7 @@ export interface PaperPoint {
 
 // All money is CAD.
 export interface PaperAccount {
+  market: StockMarket;
   starting_cash: number;
   cost_bps: number;
   equity: number;
@@ -427,12 +428,14 @@ export const api = {
   watchCheck: () => request<{ ok: boolean }>("/api/watch/check", { method: "POST" }),
   simulation: (source: SimSource, includeContaminated: boolean, refresh = false) =>
     request<Simulation>(`/api/simulation?source=${source}&include_contaminated=${includeContaminated}${refresh ? "&refresh=true" : ""}`),
-  paper: (refresh = false) => request<PaperAccount>(`/api/paper${refresh ? "?refresh=true" : ""}`),
-  paperOrders: (orders: PaperOrder[]) =>
-    request<PaperAccount>("/api/paper/orders", { method: "POST", body: JSON.stringify({ orders }) }),
-  paperCancel: (id: string) => request<PaperAccount>(`/api/paper/orders/${id}`, { method: "DELETE" }),
-  paperReset: (starting_cash: number) =>
-    request<PaperAccount>("/api/paper/reset", { method: "POST", body: JSON.stringify({ starting_cash }) }),
+  paper: (market: StockMarket, refresh = false) =>
+    request<PaperAccount>(`/api/paper?market=${market}${refresh ? "&refresh=true" : ""}`),
+  paperOrders: (market: StockMarket, orders: PaperOrder[]) =>
+    request<PaperAccount>("/api/paper/orders", { method: "POST", body: JSON.stringify({ market, orders }) }),
+  paperCancel: (market: StockMarket, id: string) =>
+    request<PaperAccount>(`/api/paper/orders/${id}?market=${market}`, { method: "DELETE" }),
+  paperReset: (market: StockMarket, starting_cash: number) =>
+    request<PaperAccount>("/api/paper/reset", { method: "POST", body: JSON.stringify({ market, starting_cash }) }),
   schedule: () => request<Schedule>("/api/schedule"),
   scheduleSettings: (body: Partial<ScheduleSettings>) => request<Schedule>("/api/schedule/settings", put(body)),
   scheduleRun: () => request<Run>("/api/schedule/run", { method: "POST" }),
@@ -449,6 +452,6 @@ export const queryKeys = {
   models: ["models"] as const,
   watch: ["watch"] as const,
   simulation: (source: SimSource, includeContaminated: boolean) => ["simulation", source, includeContaminated] as const,
-  paper: ["paper"] as const,
+  paper: (market: StockMarket) => ["paper", market] as const,
   schedule: ["schedule"] as const,
 };

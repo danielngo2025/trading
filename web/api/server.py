@@ -26,6 +26,7 @@ load_dotenv()
 UI_DIST = Path(__file__).resolve().parent.parent / "ui" / "dist"
 
 IndexKey = Literal["tsx60", "nasdaq100", "sp100"]
+MarketKey = Literal["CA", "US"]
 MAX_BATCH = 200  # room for a whole 100-stock index plus added tickers
 
 
@@ -42,7 +43,7 @@ app = FastAPI(title="TradingAgents", lifespan=lifespan)
 
 class NewTicker(BaseModel):
     symbol: str = Field(min_length=1, max_length=20)
-    market: Literal["CA", "US"]
+    market: MarketKey
     index: IndexKey = DEFAULT_INDEX
 
 
@@ -93,9 +94,11 @@ class PaperOrderRequest(BaseModel):
 
 class PaperOrders(BaseModel):
     orders: list[PaperOrderRequest] = Field(min_length=1, max_length=MAX_BATCH)
+    market: MarketKey = "CA"
 
 
 class PaperReset(BaseModel):
+    market: MarketKey = "CA"
     starting_cash: float = Field(ge=100, le=100_000_000, allow_inf_nan=False)
 
 
@@ -268,23 +271,23 @@ def _paper(action, *args):
 
 
 @app.get("/api/paper")
-def paper_account(refresh: bool = False):
-    return _paper(paper.get_account, refresh)
+def paper_account(market: MarketKey = "CA", refresh: bool = False):
+    return _paper(paper.get_account, market, refresh)
 
 
 @app.post("/api/paper/orders")
 def paper_place(body: PaperOrders):
-    return _paper(paper.place_orders, [o.model_dump() for o in body.orders])
+    return _paper(paper.place_orders, [o.model_dump() for o in body.orders], body.market)
 
 
 @app.delete("/api/paper/orders/{order_id}")
-def paper_cancel(order_id: str):
-    return _paper(paper.cancel_order, order_id)
+def paper_cancel(order_id: str, market: MarketKey = "CA"):
+    return _paper(paper.cancel_order, order_id, market)
 
 
 @app.post("/api/paper/reset")
 def paper_reset(body: PaperReset):
-    return _paper(paper.reset, body.starting_cash)
+    return _paper(paper.reset, body.starting_cash, body.market)
 
 
 @app.get("/api/schedule")

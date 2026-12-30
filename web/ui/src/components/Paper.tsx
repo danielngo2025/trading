@@ -3,13 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, ShoppingCart } from "lucide-react";
 import {
   api, queryKeys,
-  type AnalysisSummary, type PaperAccount, type PaperOrder, type PaperPoint, type PaperPosition, type Rating,
+  type AnalysisSummary, type PaperAccount, type PaperOrder, type PaperPoint, type PaperPosition, type Rating, type StockMarket,
 } from "../api";
 import type { Series } from "./Charts";
 import { EquityChart, Stat } from "./Simulation";
 import {
-  BlockHeading, InfoTip, Notice, RATING_ORDER, RatingBadge, Segmented, Skeleton, SortHeader,
-  btn, btnGhost, btnPrimary, changeColor, daysSince, nextSort, price, signed, sortRows,
+  BlockHeading, InfoTip, MARKET_NAME, Notice, RATING_ORDER, RatingBadge, Segmented, Skeleton, SortHeader,
+  btn, btnGhost, btnPrimary, changeColor, daysSince, marketOf, nextSort, price, signed, sortRows, useMarket,
   type Sort,
 } from "./shared";
 import { RATING_SCALE, TERMS } from "../glossary";
@@ -42,11 +42,14 @@ function useAccountChange<T>(change: (input: T) => Promise<PaperAccount>, onDone
   return useMutation({
     mutationFn: change,
     onSuccess: (account) => {
-      qc.setQueryData(queryKeys.paper, account);
+      qc.setQueryData(queryKeys.paper(account.market), account);
       onDone?.();
     },
   });
 }
+
+const usePaper = (market: StockMarket) =>
+  useQuery({ queryKey: queryKeys.paper(market), queryFn: () => api.paper(market), refetchInterval: 5 * 60_000 });
 
 function Failure({ error }: { error: Error | null }) {
   return error ? <p role="alert" className="text-xs text-destructive">{error.message}</p> : null;
@@ -72,6 +75,33 @@ function Summary({ account }: { account: PaperAccount }) {
   );
 }
 
+/** Both accounts are in CAD, so the results compare directly. Clicking a card opens that account. */
+function MarketCard({ market, active, onClick }: { market: StockMarket; active: boolean; onClick: () => void }) {
+  const { data: account, error } = usePaper(market);
+  const started = account && account.trades.length > 0;
+  const share = (v: number) => `${gain(v)} (${signed((v / account!.starting_cash) * 100, 2)})`;
+  return (
+    <button type="button" aria-pressed={active} onClick={onClick}
+      className={`border px-3 py-2 text-left space-y-1 transition-colors ${active ? "border-foreground bg-accent/50" : "border-border hover:bg-accent/30"}`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-medium">{MARKET_NAME[market]}</span>
+        {started && <span className="text-[11px] text-muted-foreground tabular-nums">since {account.trades[0].date}</span>}
+      </div>
+      {error ? <div className="text-xs text-destructive">{error.message}</div>
+        : !account ? <div className="text-xs text-muted-foreground">Loading…</div>
+        : !started ? <div className="text-xs text-muted-foreground">{account.pending.length ? `${account.pending.length} waiting for the next open` : "No trades yet"} · {cad(account.available_cash)} to spend</div>
+        : (
+          <>
+            <div className={`text-lg font-medium tabular-nums ${changeColor(account.pnl)}`}>{share(account.pnl)}</div>
+            <div className="text-[11px] text-muted-foreground tabular-nums">
+              {market === "US" ? "SPY" : "XIU"} index instead {share(account.index_pnl)} · {cad(account.equity - account.cash)} in stocks
+            </div>
+          </>
+        )}
+    </button>
+  );
+}
+
 function PickStocks({ account, rated, onSelect }: {
   account: PaperAccount;
   rated: AnalysisSummary[];
@@ -82,7 +112,7 @@ function PickStocks({ account, rated, onSelect }: {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [amount, setAmount] = useState("5000");
   const buy = useAccountChange(
-    (tickers: string[]) => api.paperOrders(tickers.map((ticker): PaperOrder => ({ ticker, side: "BUY", amount: Number(amount) }))),
+    (tickers: string[]) => api.paperOrders(account.market, tickers.map((ticker): PaperOrder => ({ ticker, side: "BUY", amount: Number(amount) }))),
     () => setPicked(new Set()),
   );
 
@@ -144,7 +174,7 @@ function PickStocks({ account, rated, onSelect }: {
             {rows.length === 0 && (
               <tr className="border-t border-border">
                 <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
-                  {rated.length ? "Nothing is rated Buy or Overweight. Show all rated stocks to pick from the rest." : "No rated stocks yet. Rate some under Run first."}
+                  {rated.length ? "Nothing is rated Buy or Overweight. Show all rated stocks to pick from the rest." : `No rated stocks in ${account.market === "US" ? "the United States" : "Canada"} yet. Rate some under Run first.`}
                 </td>
               </tr>
             )}
@@ -170,10 +200,10 @@ function PickStocks({ account, rated, onSelect }: {
   );
 }
 
-function PositionRow({ p, now, onSelect }: { p: PaperPosition; now?: Rating; onSelect: (ticker: string) => void }) {
+function PositionRow({ p, market, now, onSelect }: { p: PaperPosition; market: StockMarket; now?: Rating; onSelect: (ticker: string) => void }) {
   const [shares, setShares] = useState("");
   const sell = useAccountChange(
-    (n: number) => api.paperOrders([{ ticker: p.ticker, side: "SELL", shares: n }]),
+    (n: number) => api.paperOrders(market, [{ ticker: p.ticker, side: "SELL", shares: n }]),
     () => setShares(""),
   );
   return (
@@ -229,7 +259,7 @@ function Positions({ account, rated, onSelect }: {
           </tr>
         </thead>
         <tbody>
-          {account.positions.map((p) => <PositionRow key={p.ticker} p={p} now={ratingNow.get(p.ticker)} onSelect={onSelect} />)}
+          {account.positions.map((p) => <PositionRow key={p.ticker} p={p} market={account.market} now={ratingNow.get(p.ticker)} onSelect={onSelect} />)}
         </tbody>
       </table>
     </div>
@@ -237,7 +267,7 @@ function Positions({ account, rated, onSelect }: {
 }
 
 function Waiting({ account }: { account: PaperAccount }) {
-  const cancel = useAccountChange(api.paperCancel);
+  const cancel = useAccountChange((id: string) => api.paperCancel(account.market, id));
   if (!account.pending.length) return null;
   return (
     <div className="space-y-2">
@@ -289,7 +319,7 @@ function StartOver({ account }: { account: PaperAccount }) {
   const [cash, setCash] = useState(String(account.starting_cash));
   const [confirming, setConfirming] = useState(false);
   const used = account.trades.length + account.pending.length + account.skipped.length > 0;
-  const reset = useAccountChange(api.paperReset, () => setConfirming(false));
+  const reset = useAccountChange((amount: number) => api.paperReset(account.market, amount), () => setConfirming(false));
   return (
     <form className="flex items-center gap-3 flex-wrap text-xs border border-border px-3 py-2"
       onSubmit={(e) => {
@@ -307,7 +337,7 @@ function StartOver({ account }: { account: PaperAccount }) {
       {confirming && (
         <>
           <button type="button" className={btn} onClick={() => setConfirming(false)}>Keep going</button>
-          <span className="text-muted-foreground">This clears your trades here; a copy is kept in results/web/paper_archive.</span>
+          <span className="text-muted-foreground">This clears your {MARKET_NAME[account.market]} trades only; a copy is kept in results/web/paper_archive.</span>
         </>
       )}
       <Failure error={reset.error} />
@@ -316,26 +346,32 @@ function StartOver({ account }: { account: PaperAccount }) {
 }
 
 export function Paper({ onSelect }: { onSelect: (ticker: string) => void }) {
-  const paper = useQuery({ queryKey: queryKeys.paper, queryFn: () => api.paper(), refetchInterval: 5 * 60_000 });
+  const [market, setMarket] = useMarket("ta.paperMarket");
+  const paper = usePaper(market);
   const analyses = useQuery({ queryKey: queryKeys.analyses, queryFn: api.analyses });
-  const refresh = useAccountChange(() => api.paper(true));
-  const rated = useMemo(() => (analyses.data?.analyses ?? []).filter((a) => a.rating !== "UNKNOWN"), [analyses.data]);
+  const refresh = useAccountChange((target: StockMarket) => api.paper(target, true));
+  const rated = useMemo(() => (analyses.data?.analyses ?? []).filter((a) => a.rating !== "UNKNOWN" && marketOf(a.ticker) === market), [analyses.data, market]);
   const account = paper.data;
 
-  if (paper.isLoading || analyses.isLoading) return <Skeleton />;
   return (
     <div className="space-y-4">
+      <div className="grid sm:grid-cols-2 gap-2">
+        {(["CA", "US"] as const).map((m) => (
+          <MarketCard key={m} market={m} active={m === market} onClick={() => setMarket(m)} />
+        ))}
+      </div>
+      {(paper.isLoading || analyses.isLoading) && <Skeleton />}
       <Failure error={paper.error ?? analyses.error ?? refresh.error} />
-      {account && (
-        <>
+      {account && !analyses.isLoading && (
+        <div key={market} className="space-y-4">
           <Notice label="Paper money">
             You choose the trades; nothing real is bought. Prices are real, each trade costs {account.cost_bps} bps<InfoTip text={TERMS.bps} />,
-            and dividends go to cash. One month of a few stocks is mostly luck, so one good month doesn&apos;t prove the ratings work.
+            and dividends go to cash. Each market has its own account in Canadian dollars{market === "US" && ", so US results include exchange-rate moves"}. One month of a few stocks is mostly luck, so one good month doesn&apos;t prove the ratings work.
           </Notice>
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             {account.as_of && <span>Prices as of {account.as_of}</span>}
             <div className="flex-1" />
-            <button className={btnGhost} disabled={refresh.isPending} onClick={() => refresh.mutate(undefined)}>
+            <button className={btnGhost} disabled={refresh.isPending} onClick={() => refresh.mutate(market)}>
               <RefreshCw className={`h-3 w-3 ${refresh.isPending ? "animate-spin" : ""}`} /> Refresh prices
             </button>
           </div>
@@ -349,7 +385,7 @@ export function Paper({ onSelect }: { onSelect: (ticker: string) => void }) {
           <PickStocks account={account} rated={rated} onSelect={onSelect} />
           <Trades account={account} />
           <StartOver key={account.starting_cash} account={account} />
-        </>
+        </div>
       )}
     </div>
   );
