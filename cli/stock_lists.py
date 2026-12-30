@@ -3,6 +3,8 @@
 Fetches index constituents from Wikipedia and presents them for interactive selection.
 """
 
+import re
+
 import requests
 import pandas as pd
 import questionary
@@ -29,8 +31,13 @@ STOCK_LISTS = {
         "suffix": "",
         "description": "Top 500 US large-cap stocks",
     },
+    "S&P 100": {
+        "url": "https://en.wikipedia.org/wiki/S%26P_100",
+        "suffix": "",
+        "description": "100 of the largest US blue-chip stocks",
+    },
     "NASDAQ-100": {
-        "url": "https://en.wikipedia.org/wiki/Nasdaq-100",
+        "url": "https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies",
         "suffix": "",
         "description": "Top 100 US tech-heavy stocks",
     },
@@ -78,7 +85,8 @@ def _extract_tickers(df: pd.DataFrame, suffix: str) -> list[dict]:
 
     Returns a list of dicts with keys: ticker, company, sector (if available).
     """
-    cols_lower = {str(c).lower().strip(): c for c in df.columns}
+    # Wikipedia headers can carry footnote marks, e.g. "ICB Industry[2]"
+    cols_lower = {re.sub(r"\[.*?\]", "", str(c)).lower().strip(): c for c in df.columns}
 
     # Find ticker column
     ticker_col = None
@@ -107,7 +115,7 @@ def _extract_tickers(df: pd.DataFrame, suffix: str) -> list[dict]:
 
     # Find sector column
     sector_col = None
-    for keyword in ("sector", "gics sector", "industry", "sub-industry", "gics sub-industry"):
+    for keyword in ("sector", "gics sector", "icb industry", "industry", "sub-industry", "gics sub-industry"):
         if keyword in cols_lower:
             sector_col = cols_lower[keyword]
             break

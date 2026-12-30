@@ -19,11 +19,14 @@ from tradingagents.simulation.runner import run_simulation
 from web.api import market, models, paper, runner, schedule, store, watch
 from web.api.explain import thesis_factors
 from web.api.quality import data_warnings
-from web.api.universe import add_ticker, get_universe, remove_ticker
+from web.api.universe import DEFAULT_INDEX, add_ticker, get_sectors, get_universe, remove_ticker
 
 load_dotenv()
 
 UI_DIST = Path(__file__).resolve().parent.parent / "ui" / "dist"
+
+IndexKey = Literal["tsx60", "nasdaq100", "sp100"]
+MAX_BATCH = 200  # room for a whole 100-stock index plus added tickers
 
 
 @asynccontextmanager
@@ -40,6 +43,7 @@ app = FastAPI(title="TradingAgents", lifespan=lifespan)
 class NewTicker(BaseModel):
     symbol: str = Field(min_length=1, max_length=20)
     market: Literal["CA", "US"]
+    index: IndexKey = DEFAULT_INDEX
 
 
 class RunTicker(BaseModel):
@@ -48,7 +52,7 @@ class RunTicker(BaseModel):
 
 
 class RunRequest(BaseModel):
-    tickers: list[RunTicker] = Field(min_length=1, max_length=60)
+    tickers: list[RunTicker] = Field(min_length=1, max_length=MAX_BATCH)
     trade_date: str | None = None
     quick: bool = False
     provider: str | None = None
@@ -88,7 +92,7 @@ class PaperOrderRequest(BaseModel):
 
 
 class PaperOrders(BaseModel):
-    orders: list[PaperOrderRequest] = Field(min_length=1, max_length=60)
+    orders: list[PaperOrderRequest] = Field(min_length=1, max_length=MAX_BATCH)
 
 
 class PaperReset(BaseModel):
@@ -96,14 +100,22 @@ class PaperReset(BaseModel):
 
 
 @app.get("/api/universe")
-def universe(refresh: bool = False):
-    return get_universe(refresh=refresh)
+def universe(index: IndexKey = DEFAULT_INDEX, refresh: bool = False):
+    try:
+        return get_universe(index, refresh)
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/api/sectors")
+def sectors():
+    return get_sectors()
 
 
 @app.post("/api/universe/tickers")
 def universe_add(body: NewTicker):
     try:
-        return add_ticker(body.symbol, body.market)
+        return add_ticker(body.symbol, body.market, body.index)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except LookupError as exc:
@@ -113,8 +125,8 @@ def universe_add(body: NewTicker):
 
 
 @app.delete("/api/universe/tickers/{ticker}")
-def universe_remove(ticker: str):
-    return remove_ticker(ticker)
+def universe_remove(ticker: str, index: IndexKey = DEFAULT_INDEX):
+    return remove_ticker(ticker, index)
 
 
 @app.get("/api/models")
