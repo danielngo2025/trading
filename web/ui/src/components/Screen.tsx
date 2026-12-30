@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ListFilter, TrendingUp } from "lucide-react";
-import { api, queryKeys, type AnalysisSummary, type Rating } from "../api";
+import { api, queryKeys, type AnalysisSummary, type Rating, type StockMarket } from "../api";
 import {
   EmptyState,
   Notice,
@@ -49,6 +49,20 @@ const SORT_VALUE: Record<SortKey, (a: ScreenRow) => string | number | null | und
   change_pct: (a) => a.quote.change_pct,
   trade_date: (a) => a.trade_date,
 };
+
+const MARKET_KEY = "ta.screenMarket";
+const MARKET_NAME: Record<StockMarket, string> = { CA: "Canada", US: "United States" };
+
+/** Yahoo marks TSX and TSXV tickers with a suffix; US ones have none. */
+const marketOf = (ticker: string): StockMarket => (/\.(TO|V)$/.test(ticker) ? "CA" : "US");
+
+function loadMarket(): StockMarket {
+  try {
+    return localStorage.getItem(MARKET_KEY) === "US" ? "US" : "CA";
+  } catch {
+    return "CA";
+  }
+}
 
 // Analyses older than this describe a market that has moved on.
 const STALE_DAYS = 7;
@@ -111,18 +125,32 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const { data, isLoading } = useQuery({ queryKey: queryKeys.analyses, queryFn: api.analyses });
   const [sector, setSector] = useState("all");
+  const [market, setMarket] = useState(loadMarket);
+  const changeMarket = (next: StockMarket) => {
+    setMarket(next);
+    setSector("all"); // the other market may not have this sector
+    try {
+      localStorage.setItem(MARKET_KEY, next);
+    } catch {
+      /* private mode */
+    }
+  };
   const [sort, setSort] = useState<Sort<SortKey>>({ key: "rating", desc: false });
   // Ratings don't store a sector; the Run lists have it.
   const sectorOf = useQuery({ queryKey: queryKeys.sectors, queryFn: api.sectors }).data;
+  const rated = data?.analyses ?? [];
   const all = useMemo<ScreenRow[]>(
-    () => (data?.analyses ?? []).map((a) => ({ ...a, sector: sectorOf?.[a.ticker] ?? "" })),
-    [data, sectorOf],
+    () =>
+      (data?.analyses ?? [])
+        .filter((a) => marketOf(a.ticker) === market)
+        .map((a) => ({ ...a, sector: sectorOf?.[a.ticker] ?? "" })),
+    [data, sectorOf, market],
   );
   const sectors = useMemo(() => [...new Set(all.map((a) => a.sector).filter(Boolean))].sort(), [all]);
 
   if (isLoading) return <Skeleton />;
 
-  if (all.length === 0) {
+  if (rated.length === 0) {
     return <EmptyState icon={TrendingUp} message="No analyses yet. Pick stocks under Run to start one." />;
   }
 
@@ -132,6 +160,10 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
     sort.desc,
     (x, y) => (y.score ?? -1) - (x.score ?? -1) || x.ticker.localeCompare(y.ticker),
   );
+  const markets = (["CA", "US"] as const).map((key) => ({
+    key,
+    label: `${MARKET_NAME[key]} (${rated.filter((a) => marketOf(a.ticker) === key).length})`,
+  }));
   const onSort = (key: SortKey) => setSort((prev) => nextSort(prev, key, ASCENDING_FIRST));
   const stale = all.filter((a) => daysSince(a.trade_date) > STALE_DAYS).length;
   const gaps = all.filter((a) => a.warnings.length > 0).length;
@@ -140,6 +172,7 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
+          <Segmented options={markets} value={market} onChange={changeMarket} />
           <Segmented options={FILTERS} value={filter} onChange={setFilter} />
           <SectorSelect sectors={sectors} value={sector} onChange={setSector} />
         </div>
@@ -179,7 +212,9 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
             {rows.length === 0 && (
               <tr className="border-t border-border">
                 <td colSpan={10} className="px-3 py-8 text-center text-xs text-muted-foreground">
-                  No rated stocks match these filters.
+                  {all.length === 0
+                    ? `No rated stocks in ${market === "US" ? "the United States" : "Canada"} yet. Pick some under Run.`
+                    : "No rated stocks match these filters."}
                 </td>
               </tr>
             )}
