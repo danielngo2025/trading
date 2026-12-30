@@ -17,6 +17,7 @@ export interface UniverseStock extends Quote {
 }
 
 export type StockMarket = "CA" | "US";
+export type StockIndex = "tsx60" | "nasdaq100" | "sp100";
 
 export interface Universe {
   name: string;
@@ -388,14 +389,16 @@ export type PaperOrder = { ticker: string } & ({ side: "BUY"; amount: number } |
 const put = (body: unknown) => ({ method: "PUT", body: JSON.stringify(body) });
 
 export const api = {
-  universe: (refresh = false) => request<Universe>(`/api/universe${refresh ? "?refresh=true" : ""}`),
-  addTicker: (symbol: string, market: StockMarket) =>
+  universe: (index: StockIndex, refresh = false) =>
+    request<Universe>(`/api/universe?index=${index}${refresh ? "&refresh=true" : ""}`),
+  sectors: () => request<Record<string, string>>("/api/sectors"),
+  addTicker: (symbol: string, market: StockMarket, index: StockIndex) =>
     request<{ ticker: string; added: boolean; universe: Universe }>("/api/universe/tickers", {
       method: "POST",
-      body: JSON.stringify({ symbol, market }),
+      body: JSON.stringify({ symbol, market, index }),
     }),
-  removeTicker: (ticker: string) =>
-    request<Universe>(`/api/universe/tickers/${encodeURIComponent(ticker)}`, { method: "DELETE" }),
+  removeTicker: (ticker: string, index: StockIndex) =>
+    request<Universe>(`/api/universe/tickers/${encodeURIComponent(ticker)}?index=${index}`, { method: "DELETE" }),
   analyses: () => request<{ analyses: AnalysisSummary[] }>("/api/analyses"),
   analysis: (ticker: string, date?: string) =>
     request<Analysis>(`/api/analyses/${encodeURIComponent(ticker)}${date ? `?date=${date}` : ""}`),
@@ -436,7 +439,9 @@ export const api = {
 };
 
 export const queryKeys = {
-  universe: ["universe"] as const,
+  universes: ["universe"] as const,
+  universe: (index: StockIndex) => ["universe", index] as const,
+  sectors: ["sectors"] as const,
   analyses: ["analyses"] as const,
   analysis: (ticker: string, date?: string) => ["analysis", ticker, date ?? "latest"] as const,
   market: (ticker: string) => ["market", ticker] as const,

@@ -1,6 +1,6 @@
 # TradingAgents web UI
 
-Batch-run TradingAgents over S&P/TSX 60 stocks, plus any Canadian or US stock you add on the Run tab, and browse the results.
+Batch-run TradingAgents over the S&P/TSX 60, NASDAQ-100 or S&P 100, plus any Canadian or US stock you add on the Run tab, and browse the results.
 
 ```bash
 # one-time

@@ -112,12 +112,12 @@ export function Screen({ onSelect }: { onSelect: (ticker: string) => void }) {
   const { data, isLoading } = useQuery({ queryKey: queryKeys.analyses, queryFn: api.analyses });
   const [sector, setSector] = useState("all");
   const [sort, setSort] = useState<Sort<SortKey>>({ key: "rating", desc: false });
-  // Ratings don't store a sector; the Run list has it.
-  const universe = useQuery({ queryKey: queryKeys.universe, queryFn: () => api.universe(), staleTime: Infinity });
-  const all = useMemo<ScreenRow[]>(() => {
-    const sectorOf = new Map(universe.data?.stocks.map((s) => [s.ticker, s.sector]));
-    return (data?.analyses ?? []).map((a) => ({ ...a, sector: sectorOf.get(a.ticker) ?? "" }));
-  }, [data, universe.data]);
+  // Ratings don't store a sector; the Run lists have it.
+  const sectorOf = useQuery({ queryKey: queryKeys.sectors, queryFn: api.sectors }).data;
+  const all = useMemo<ScreenRow[]>(
+    () => (data?.analyses ?? []).map((a) => ({ ...a, sector: sectorOf?.[a.ticker] ?? "" })),
+    [data, sectorOf],
+  );
   const sectors = useMemo(() => [...new Set(all.map((a) => a.sector).filter(Boolean))].sort(), [all]);
 
   if (isLoading) return <Skeleton />;

@@ -21,7 +21,7 @@ class CustomTickerTests(unittest.TestCase):
         tsx = {"name": "S&P/TSX 60", "fetched_at": 0, "stocks": [{"ticker": "RY.TO", "rank": 1}]}
         for p in (
             mock.patch.object(universe, "CUSTOM", Path(folder.name) / "custom.json"),
-            mock.patch.object(universe, "_tsx60", return_value=tsx),
+            mock.patch.object(universe, "_index", return_value=tsx),
             mock.patch.object(universe, "_quote", return_value=QUOTE),
             mock.patch.object(universe.yf, "Ticker", side_effect=lambda t: mock.Mock(info=YAHOO.get(t, {}))),
         ):

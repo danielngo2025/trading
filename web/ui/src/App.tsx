@@ -72,7 +72,7 @@ export function App() {
         <div className="max-w-6xl mx-auto px-4 h-12 flex items-center gap-2">
           <TrendingUp className="h-4 w-4" />
           <span className="text-sm font-medium">TradingAgents</span>
-          <span className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">S&amp;P/TSX 60</span>
+          <span className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Canadian &amp; US stocks</span>
           <div className="flex-1" />
           {running && (
             <button onClick={() => { setTicker(null); setTab("run"); }} className="text-xs text-blue-600 dark:text-blue-400 font-mono">

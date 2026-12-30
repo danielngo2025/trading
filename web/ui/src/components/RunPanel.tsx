@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Play, Plus, RefreshCw, Square, X } from "lucide-react";
-import { api, queryKeys, type Models, type Run, type Rating, type StockMarket } from "../api";
+import { api, queryKeys, type Models, type Run, type Rating, type StockIndex, type StockMarket } from "../api";
 import { TERMS } from "../glossary";
 import {
   BlockHeading,
   Notice,
   RatingBadge,
   SectorSelect,
+  Segmented,
   Skeleton,
   RATING_ORDER,
   SortHeader,
@@ -37,6 +38,13 @@ interface ModelChoice {
 
 const MODEL_KEY = "ta.modelChoice";
 const DISMISSED_KEY = "ta.dismissedRun";
+const INDEX_KEY = "ta.stockIndex";
+
+const INDEXES: { key: StockIndex; label: string }[] = [
+  { key: "tsx60", label: "TSX 60" },
+  { key: "nasdaq100", label: "NASDAQ-100" },
+  { key: "sp100", label: "S&P 100" },
+];
 
 type SortKey = "ticker" | "sector" | "market_cap" | "price" | "change_pct" | "rating_order" | "rating_date" | "score" | "forecast_rank";
 const SORT_LABEL: Record<SortKey, string> = {
@@ -58,6 +66,15 @@ function loadChoice(): ModelChoice | null {
     return JSON.parse(localStorage.getItem(MODEL_KEY) ?? "null");
   } catch {
     return null;
+  }
+}
+
+function loadIndex(): StockIndex {
+  try {
+    const saved = localStorage.getItem(INDEX_KEY);
+    return INDEXES.find((i) => i.key === saved)?.key ?? "tsx60";
+  } catch {
+    return "tsx60";
   }
 }
 
@@ -124,14 +141,16 @@ function ModelPicker({ models, value, onChange }: { models: Models; value: Model
   );
 }
 
-function AddTicker({ onAdded }: { onAdded: (ticker: string) => void }) {
+function AddTicker({ index, onAdded }: { index: StockIndex; onAdded: (ticker: string) => void }) {
   const qc = useQueryClient();
   const [symbol, setSymbol] = useState("");
-  const [market, setMarket] = useState<StockMarket>("CA");
+  const [market, setMarket] = useState<StockMarket>(index === "tsx60" ? "CA" : "US");
   const add = useMutation({
-    mutationFn: () => api.addTicker(symbol.trim(), market),
+    mutationFn: () => api.addTicker(symbol.trim(), market, index),
     onSuccess: (data) => {
-      qc.setQueryData(queryKeys.universe, data.universe);
+      // Added stocks show under every index, so the other cached lists are out of date.
+      qc.invalidateQueries({ queryKey: queryKeys.universes, refetchType: "none" });
+      qc.setQueryData(queryKeys.universe(index), data.universe);
       setSymbol("");
       onAdded(data.ticker);
     },
@@ -330,16 +349,29 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
     }
   };
 
-  const universe = useQuery({ queryKey: queryKeys.universe, queryFn: () => api.universe(), staleTime: Infinity });
+  const [index, setIndex] = useState(loadIndex);
+  const changeIndex = (next: StockIndex) => {
+    if (next === index) return;
+    setIndex(next);
+    setSelected(new Set()); // a run only includes stocks from the list on screen
+    setSector("all");
+    try {
+      localStorage.setItem(INDEX_KEY, next);
+    } catch {
+      /* private mode */
+    }
+  };
+  const universe = useQuery({ queryKey: queryKeys.universe(index), queryFn: () => api.universe(index), staleTime: Infinity });
   const analyses = useQuery({ queryKey: queryKeys.analyses, queryFn: api.analyses });
   const refresh = useMutation({
-    mutationFn: () => api.universe(true),
-    onSuccess: (data) => qc.setQueryData(queryKeys.universe, data),
+    mutationFn: (target: StockIndex) => api.universe(target, true),
+    onSuccess: (data, target) => qc.setQueryData(queryKeys.universe(target), data),
   });
   const remove = useMutation({
-    mutationFn: api.removeTicker,
-    onSuccess: (data, ticker) => {
-      qc.setQueryData(queryKeys.universe, data);
+    mutationFn: ({ ticker, target }: { ticker: string; target: StockIndex }) => api.removeTicker(ticker, target),
+    onSuccess: (data, { ticker, target }) => {
+      qc.invalidateQueries({ queryKey: queryKeys.universes, refetchType: "none" });
+      qc.setQueryData(queryKeys.universe(target), data);
       setSelected((prev) => new Set([...prev].filter((t) => t !== ticker)));
     },
   });
@@ -439,7 +471,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
 
       <div className="space-y-3">
         <BlockHeading title={universe.data ? `${universe.data.name}${customCount ? ` + ${customCount} added` : ""} · by ${SORT_LABEL[sort.key]}` : "Universe"}>
-          <button className={btnGhost} onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+          <button className={btnGhost} onClick={() => refresh.mutate(index)} disabled={refresh.isPending}>
             <RefreshCw className={`h-3 w-3 ${refresh.isPending ? "animate-spin" : ""}`} />
             Refresh prices
           </button>
@@ -465,7 +497,11 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
           </label>
         </div>
 
-        <AddTicker onAdded={onAdded} />
+        <div className="flex">
+          <Segmented options={INDEXES} value={index} onChange={changeIndex} />
+        </div>
+
+        <AddTicker key={index} index={index} onAdded={onAdded} />
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
@@ -514,7 +550,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
         {universe.isLoading ? (
           <Skeleton />
         ) : universe.error ? (
-          <Notice label="Error">Could not load the TSX 60 list: {(universe.error as Error).message}</Notice>
+          <Notice label="Error">Could not load the {INDEXES.find((i) => i.key === index)?.label} list: {(universe.error as Error).message}</Notice>
         ) : (
           <div className="border border-border overflow-x-auto">
             <table className="w-full text-sm">
@@ -570,7 +606,7 @@ export function RunPanel({ activeRun, onSelect }: { activeRun: Run | null; onSel
                             disabled={remove.isPending}
                             onClick={(e) => {
                               e.stopPropagation();
-                              remove.mutate(s.ticker);
+                              remove.mutate({ ticker: s.ticker, target: index });
                             }}
                             className="p-1 text-muted-foreground hover:text-foreground"
                           >
